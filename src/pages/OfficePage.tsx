@@ -65,7 +65,7 @@ export function OfficePage() {
       name: '',
       short_name: '',
       standard_weekly_hours: 40.0,
-      valid_from: '2024-04-01',
+      valid_from: '2024-07-01',
       valid_to: '',
       postal_code_prefix: '',
       postal_code_suffix: '',

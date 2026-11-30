@@ -78,7 +78,7 @@ export function OfficeServiceTypePage() {
             service_type_id: s.service_type_id,
             office_number: s.office_number || '',
             capacity: s.capacity ?? 20,
-            valid_from: (s as any).valid_from || '2024-04-01',
+            valid_from: (s as any).valid_from || '2024-07-01',
             valid_to: (s as any).valid_to || '',
           };
         });
@@ -258,7 +258,7 @@ export function OfficeServiceTypePage() {
               service_type_id: st.service_type_id,
               office_number: st.office_number ? String(st.office_number).trim() : null,
               capacity: Number(st.capacity) || 0,
-              valid_from: st.valid_from || '2024-04-01',
+              valid_from: st.valid_from || '2024-07-01',
               valid_to: st.valid_to || null,
               deleted_at: null,
               updated_at: new Date().toISOString(),

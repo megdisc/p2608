@@ -95,7 +95,7 @@ export function useOffices() {
           name: o.name,
           short_name: o.short_name || '',
           standard_weekly_hours: o.standard_weekly_hours !== undefined && o.standard_weekly_hours !== null ? Number(o.standard_weekly_hours) : 40.0,
-          valid_from: o.valid_from || '2024-04-01',
+          valid_from: o.valid_from || '2024-07-01',
           valid_to: o.valid_to || '',
           postal_code_prefix: addr.postal_code_prefix || '',
           postal_code_suffix: addr.postal_code_suffix || '',
@@ -137,7 +137,7 @@ export function useOffices() {
           name: item.name,
           short_name: item.short_name?.trim() || null,
           standard_weekly_hours: item.standard_weekly_hours !== undefined && item.standard_weekly_hours !== null && (item.standard_weekly_hours as any) !== '' ? Number(item.standard_weekly_hours) : 40.0,
-          valid_from: item.valid_from || '2024-04-01',
+          valid_from: item.valid_from || '2024-07-01',
           valid_to: item.valid_to || null,
         };
         if (!item.id.startsWith('OFF-')) {

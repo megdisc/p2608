@@ -13,9 +13,14 @@ import { MESSAGES, TABLE_COLUMNS } from '../constants';
 import { useAlert, useOffice } from '../contexts';
 import { useProjectFinancialSummary } from '../hooks';
 
+const getCurrentFiscalYear = () => {
+  const now = new Date();
+  return (now.getMonth() + 1 >= 4 ? now.getFullYear() : now.getFullYear() - 1).toString();
+};
+
 export function ProjectFinancialSummaryPage() {
   const { selectedOfficeId } = useOffice();
-  const [currentYear, setCurrentYear] = useState(() => new Date().getFullYear().toString());
+  const [currentYear, setCurrentYear] = useState(getCurrentFiscalYear);
   const { data, loading, fetchSummary } = useProjectFinancialSummary(currentYear, selectedOfficeId);
   const { showAlert } = useAlert();
   const [sortConfig, setSortConfig] = useState<{ key: string; direction: 'asc' | 'desc' } | null>({
@@ -245,7 +250,7 @@ export function ProjectFinancialSummaryPage() {
               {/* 全案件累計行 */}
               <tr className="font-heading row-bg-subtle">
                 <td colSpan={2} style={{ fontWeight: 'var(--weight-heading)' }}>
-                  {currentYear}年累計
+                  {currentYear}年度累計
                 </td>
                 <td className="text-right font-heading">
                   <CurrencyDisplay value={totals.revSales} />
@@ -320,10 +325,10 @@ export function ProjectFinancialSummaryPage() {
             <Button
               variant="secondary"
               className="btn-compact"
-              onClick={() => setCurrentYear(new Date().getFullYear().toString())}
-              disabled={currentYear === new Date().getFullYear().toString()}
+              onClick={() => setCurrentYear(getCurrentFiscalYear())}
+              disabled={currentYear === getCurrentFiscalYear()}
             >
-              今年
+              今年度
             </Button>
           </div>
         </div>

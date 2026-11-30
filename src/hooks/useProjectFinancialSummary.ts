@@ -3,8 +3,8 @@ import { supabase } from '../lib';
 import { WORDS_PROJECT } from '../constants';
 
 export type MonthlyProjectFinancialDetail = {
-  month: string;        // '2026-01'
-  monthLabel: string;   // '2026年01月'
+  month: string;        // '2026-04'
+  monthLabel: string;   // '2026年04月'
   revSales: number;
   revTotal: number;
   expMaterial: number;
@@ -129,30 +129,35 @@ export function useProjectFinancialSummary(year: string, officeId?: string) {
   const fetchSummary = useCallback(async () => {
     try {
       setLoading(true);
+
+      const yearNum = Number(year);
+      const nextYear = yearNum + 1;
+
       let projQuery = supabase
         .from('projects')
         .select('id, name, code, office_id')
         .eq('is_deleted', false)
         .order('code', { ascending: true });
 
+      // 福祉年度（4月1日〜翌年3月31日）でクエリ
       let closingsQuery = supabase
         .from('monthly_closings')
         .select('target_period, is_financial_confirmed')
-        .gte('target_period', `${year}-01`)
-        .lte('target_period', `${year}-12`)
+        .gte('target_period', `${yearNum}-04`)
+        .lte('target_period', `${nextYear}-03`)
         .eq('is_financial_confirmed', true);
 
       let snapQuery = supabase
         .from('financial_snapshot')
         .select('id, project_id, type, subject, amount, target_period, activity_category, office_id')
-        .gte('target_period', `${year}-01-01`)
-        .lte('target_period', `${year}-12-31`);
+        .gte('target_period', `${yearNum}-04-01`)
+        .lte('target_period', `${nextYear}-03-31`);
 
       let recQuery = supabase
         .from('financial_records')
         .select('id, project_id, type, subject, amount, target_period, activity_category, office_id')
-        .gte('target_period', `${year}-01-01`)
-        .lte('target_period', `${year}-12-31`);
+        .gte('target_period', `${yearNum}-04-01`)
+        .lte('target_period', `${nextYear}-03-31`);
 
       if (officeId) {
         projQuery = projQuery.eq('office_id', officeId);
@@ -180,10 +185,13 @@ export function useProjectFinancialSummary(year: string, officeId?: string) {
         snapRecords.map((r) => (r.target_period ? r.target_period.substring(0, 7) : ''))
       );
 
+      const monthIndices = [4, 5, 6, 7, 8, 9, 10, 11, 12, 1, 2, 3];
+
       // 各月ごとに確定済み月はスナップショット、未確定月はレコード系を採用
       const mergedRecords: RawProjectFinancialRecord[] = [];
-      for (let i = 1; i <= 12; i++) {
-        const monthStr = `${year}-${i.toString().padStart(2, '0')}`;
+      for (const m of monthIndices) {
+        const actualYear = m >= 4 ? yearNum : nextYear;
+        const monthStr = `${actualYear}-${m.toString().padStart(2, '0')}`;
         const isClosed = confirmedMonths.has(monthStr);
 
         if (isClosed && snapMonthSet.has(monthStr)) {
@@ -206,11 +214,12 @@ export function useProjectFinancialSummary(year: string, officeId?: string) {
           const pRecs = productionRecords.filter((r: any) => r.project_id === p.id);
           const annualMetrics = calcProjectFinancialMetrics(pRecs);
 
-          // 1月〜12月の月別詳細
+          // 4月〜翌3月の月別詳細
           const monthlyDetails: MonthlyProjectFinancialDetail[] = [];
-          for (let m = 1; m <= 12; m++) {
-            const mStr = `${year}-${m.toString().padStart(2, '0')}`;
-            const mLabel = `${year}年${m.toString().padStart(2, '0')}月`;
+          for (const m of monthIndices) {
+            const actualYear = m >= 4 ? yearNum : nextYear;
+            const mStr = `${actualYear}-${m.toString().padStart(2, '0')}`;
+            const mLabel = `${actualYear}年${m.toString().padStart(2, '0')}月`;
             const mRecs = pRecs.filter((r) => r.target_period && r.target_period.startsWith(mStr));
             const mMetrics = calcProjectFinancialMetrics(mRecs);
 

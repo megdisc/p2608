@@ -547,3 +547,38 @@ export function getClosingMonthForDate(
   return `${nextYear}-${String(nextMonth).padStart(2, '0')}`;
 }
 
+/**
+ * 対象月度（YYYY-MM）と締め日から、プルダウン選択肢用ラベルを生成する
+ * 
+ * 例:
+ * - targetMonth='2027-05', closingDay=25 -> '2027年05月度（04月26日～翌25日）'
+ * - targetMonth='2027-05', closingDay=20 -> '2027年05月度（04月21日～翌20日）'
+ * - targetMonth='2027-05', closingDay=99 -> '2027年05月度（05月01日～05月31日）'
+ * - targetMonth='2027-01', closingDay=25 -> '2027年01月度（12月26日～翌25日）'
+ */
+export function formatClosingMonthOption(
+  targetMonth: string,
+  closingDay: number = 99
+): string {
+  if (!targetMonth || !targetMonth.includes('-')) return targetMonth;
+  const [yearStr, monthStr] = targetMonth.split('-');
+  const period = getPeriodForClosingMonth(targetMonth, closingDay);
+  if (!period.startDate || !period.endDate) {
+    return `${yearStr}年${monthStr}月度`;
+  }
+
+  const startParts = period.startDate.split('-');
+  const endParts = period.endDate.split('-');
+  const startM = startParts[1];
+  const startD = startParts[2];
+  const endM = endParts[1];
+  const endD = endParts[2];
+
+  if (!closingDay || closingDay === 99 || closingDay >= 29) {
+    return `${yearStr}年${monthStr}月度（${startM}月${startD}日～${endM}月${endD}日）`;
+  }
+
+  return `${yearStr}年${monthStr}月度（${startM}月${startD}日～翌${endD}日）`;
+}
+
+

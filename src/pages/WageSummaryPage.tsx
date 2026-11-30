@@ -1,8 +1,8 @@
-import React, { useEffect } from 'react';
-import { MonthInput, Pagination, MultiRowHeader, Button, CurrencyDisplay, type HeaderCell } from '../components/ui';
+import React, { useEffect, useMemo } from 'react';
+import { Select, Pagination, MultiRowHeader, Button, CurrencyDisplay, type HeaderCell } from '../components/ui';
 import { MESSAGES, TABLE_COLUMNS, WORDS_PROJECT, BUTTON_LABELS, BADGE_LABELS } from '../constants';
 
-import { getCurrentJSTMonth } from '../utils';
+import { getCurrentJSTMonth, formatClosingMonthOption } from '../utils';
 import { useAlert, useOffice } from '../contexts';
 import { useWageSummary } from '../hooks';
 
@@ -26,6 +26,29 @@ export function WageSummaryPage() {
     closingPeriod
   } = useWageSummary();
   const { showAlert } = useAlert();
+
+  const monthOptions = useMemo(() => {
+    const options: { value: string; label: string }[] = [];
+    const startYear = 2024;
+    const endYear = 2028;
+    for (let year = startYear; year <= endYear; year++) {
+      for (let month = 1; month <= 12; month++) {
+        const ym = `${year}-${String(month).padStart(2, '0')}`;
+        options.push({
+          value: ym,
+          label: formatClosingMonthOption(ym, closingPeriod.closingDay),
+        });
+      }
+    }
+    if (currentMonth && !options.some(o => o.value === currentMonth)) {
+      options.push({
+        value: currentMonth,
+        label: formatClosingMonthOption(currentMonth, closingPeriod.closingDay),
+      });
+      options.sort((a, b) => a.value.localeCompare(b.value));
+    }
+    return options;
+  }, [closingPeriod.closingDay, currentMonth]);
 
 
   useEffect(() => {
@@ -358,13 +381,16 @@ export function WageSummaryPage() {
                 const newM = (date.getMonth() + 1).toString().padStart(2, '0');
                 setCurrentMonth(`${newY}-${newM}`);
               }}
+              title="前月度へ"
             >
               ＜
             </Button>
-            <MonthInput 
+            <Select
               value={currentMonth}
-              onChange={setCurrentMonth}
-              className="date-filter-pill w-auto min-w-140"
+              onChange={(e) => setCurrentMonth(e.target.value)}
+              options={monthOptions}
+              className="date-filter-pill"
+              style={{ minWidth: '320px', height: '36px', fontWeight: 'var(--weight-heading)' }}
             />
             <Button 
               className="btn-circle"
@@ -376,6 +402,7 @@ export function WageSummaryPage() {
                 const newM = (date.getMonth() + 1).toString().padStart(2, '0');
                 setCurrentMonth(`${newY}-${newM}`);
               }}
+              title="翌月度へ"
             >
               ＞
             </Button>
@@ -387,21 +414,6 @@ export function WageSummaryPage() {
             >
               {BUTTON_LABELS.THIS_MONTH}
             </Button>
-            {closingPeriod.startDate && closingPeriod.endDate && (
-              <span style={{
-                fontSize: 'var(--text-caption)',
-                color: 'var(--color-text-subtle)',
-                backgroundColor: 'var(--color-bg-subtle)',
-                padding: '4px 10px',
-                borderRadius: 'var(--radius-sm)',
-                border: '1px solid var(--color-border)',
-                whiteSpace: 'nowrap',
-                display: 'inline-flex',
-                alignItems: 'center'
-              }}>
-                集計期間: {closingPeriod.startDate.replace(/-/g, '/')} 〜 {closingPeriod.endDate.replace(/-/g, '/')}（{closingPeriod.closingDay === 99 ? '末日締め' : `${closingPeriod.closingDay}日締め`}）
-              </span>
-            )}
             {isWageSummaryConfirmed ? (
               <span className="status-badge-confirmed">
                 {BADGE_LABELS.CONFIRMED}

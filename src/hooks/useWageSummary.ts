@@ -1,6 +1,6 @@
 import { useState, useCallback, useMemo } from 'react';
 import { supabase } from '../lib';
-import { getCurrentJSTMonth, compareValues } from '../utils';
+import { getCurrentJSTMonth, compareValues, getPeriodForClosingMonth } from '../utils';
 
 export type WageRow = {
   id: string;
@@ -36,6 +36,11 @@ export function useWageSummary() {
   const [isMonthlySettlementConfirmed, setIsMonthlySettlementConfirmed] = useState(false);
   const [hasProvisionalDailyWork, setHasProvisionalDailyWork] = useState(false);
   const [isWageSummaryConfirmedState, setIsWageSummaryConfirmedState] = useState(false);
+  const [closingPeriod, setClosingPeriod] = useState<{ startDate: string; endDate: string; closingDay: number }>({
+    startDate: '',
+    endDate: '',
+    closingDay: 25,
+  });
 
   const canConfirmWageSummary = useMemo(() => {
     return isMonthlySettlementConfirmed && !hasProvisionalDailyWork;
@@ -47,9 +52,44 @@ export function useWageSummary() {
     try {
       setLoading(true);
 
-      const nextMonthDate = new Date(monthStr + '-01');
-      nextMonthDate.setMonth(nextMonthDate.getMonth() + 1);
-      const nextMonthStr = `${nextMonthDate.getFullYear()}-${(nextMonthDate.getMonth() + 1).toString().padStart(2, '0')}`;
+      // 締め日設定の取得
+      const { data: closingSettingsData } = await supabase.from('wage_closing_settings').select('*');
+      const closingSettings = closingSettingsData || [];
+
+      const officeClosingMap = new Map<string, number>();
+      closingSettings.forEach((cs: any) => {
+        const startYm = cs.valid_from ? cs.valid_from.substring(0, 7) : '1900-01';
+        const endYm = cs.valid_to ? cs.valid_to.substring(0, 7) : '2999-12';
+        if (monthStr >= startYm && monthStr <= endYm) {
+          officeClosingMap.set(cs.office_id, Number(cs.closing_day) || 25);
+        } else if (!officeClosingMap.has(cs.office_id)) {
+          officeClosingMap.set(cs.office_id, Number(cs.closing_day) || 25);
+        }
+      });
+
+      let currentClosingDay = 25;
+      if (officeId && officeId !== 'all') {
+        currentClosingDay = officeClosingMap.get(officeId) || 25;
+      } else if (closingSettings.length > 0) {
+        currentClosingDay = Number(closingSettings[0].closing_day) || 25;
+      }
+
+      const activePeriod = getPeriodForClosingMonth(monthStr, currentClosingDay);
+      setClosingPeriod({
+        startDate: activePeriod.startDate,
+        endDate: activePeriod.endDate,
+        closingDay: currentClosingDay,
+      });
+
+      let queryStartDate = activePeriod.startDate;
+      let queryEndDate = activePeriod.endDate;
+      if (!officeId || officeId === 'all') {
+        closingSettings.forEach((cs: any) => {
+          const p = getPeriodForClosingMonth(monthStr, Number(cs.closing_day) || 25);
+          if (p.startDate < queryStartDate) queryStartDate = p.startDate;
+          if (p.endDate > queryEndDate) queryEndDate = p.endDate;
+        });
+      }
 
       let officeMembersQuery = supabase.from('office_member_settings').select('*');
       if (officeId) {
@@ -88,12 +128,12 @@ export function useWageSummary() {
             project_task_assignees ( member_id, staff_id )
           )
         `).eq('is_deleted', false),
-        supabase.from('financial_records').select('*').gte('target_period', `${monthStr}-01`).lt('target_period', `${nextMonthStr}-01`).eq('type', 'expense'),
-        supabase.from('daily_work_records').select('target_period, member_id, task_id, work_time, office_id').gte('target_period', `${monthStr}-01`).lt('target_period', `${nextMonthStr}-01`),
-        supabase.from('member_attendance_records').select('*').gte('target_period', `${monthStr}-01`).lt('target_period', `${nextMonthStr}-01`),
+        supabase.from('financial_records').select('*').gte('target_period', queryStartDate).lte('target_period', queryEndDate).eq('type', 'expense'),
+        supabase.from('daily_work_records').select('target_period, member_id, task_id, work_time, office_id').gte('target_period', queryStartDate).lte('target_period', queryEndDate),
+        supabase.from('member_attendance_records').select('*').gte('target_period', queryStartDate).lte('target_period', queryEndDate),
         supabase.from('allowances').select('*').eq('is_deleted', false).order('sort_order', { ascending: true }),
         supabase.from('deductions').select('*').eq('is_deleted', false).order('sort_order', { ascending: true }),
-        supabase.from('daily_closings').select('target_period').gte('target_period', `${monthStr}-01`).lt('target_period', `${nextMonthStr}-01`).eq('is_confirmed', true),
+        supabase.from('daily_closings').select('target_period').gte('target_period', queryStartDate).lte('target_period', queryEndDate).eq('is_confirmed', true),
         supabase.from('monthly_closings').select('target_period').eq('target_period', monthStr).eq('is_settlement_confirmed', true),
         supabase.from('incentive_records').select('*').eq('target_period', monthStr),
         supabase.from('wage_snapshot').select('*').eq('target_period', monthStr),
@@ -103,7 +143,7 @@ export function useWageSummary() {
         supabase.from('allowance_deduction_snapshot').select('*'),
         supabase.from('member_recipient_certificates').select('*').or('is_deleted.eq.false,is_deleted.is.null'),
         supabase.from('service_billing_snapshot').select('*').eq('target_period', monthStr),
-        supabase.from('staff_attendance_records').select('*').gte('work_date', `${monthStr}-01`).lt('work_date', `${nextMonthStr}-01`)
+        supabase.from('staff_attendance_records').select('*').gte('work_date', queryStartDate).lte('work_date', queryEndDate)
       ]);
 
       if (membersRes.error) throw membersRes.error;
@@ -139,7 +179,11 @@ export function useWageSummary() {
       }
       setIsMonthlySettlementConfirmed(monthlyConfirmed);
 
-      // Check daily work confirmations for dates with work_time > 0
+      const memberOfficeSettingsMap = new Map<string, string>(
+        (officeSettingsRes.data || []).map((s: any) => [s.member_id, s.office_id])
+      );
+
+      // Check daily work confirmations for dates with work_time > 0 within the closing period
       const workRecords = workRes.data || [];
       const confirmedDateSet = new Set((dailyConfirmRes.data || []).map((d: any) => d.target_period || d.date));
 
@@ -150,12 +194,19 @@ export function useWageSummary() {
         }
       } catch {}
 
-      const datesWithWork = new Set(workRecords.filter((w: any) => Number(w.work_time) > 0).map((w: any) => w.target_period || w.date));
       let provisionalDaily = false;
-      for (const d of datesWithWork) {
-        if (!confirmedDateSet.has(d)) {
-          provisionalDaily = true;
-          break;
+      for (const w of workRecords) {
+        if (Number(w.work_time) > 0) {
+          const wOfficeId = w.office_id || memberOfficeSettingsMap.get(w.member_id) || officeId;
+          const wClosingDay = (wOfficeId && officeClosingMap.get(wOfficeId)) || currentClosingDay;
+          const wPeriod = getPeriodForClosingMonth(monthStr, wClosingDay);
+          const wDate = w.target_period;
+          if (wDate >= wPeriod.startDate && wDate <= wPeriod.endDate) {
+            if (!confirmedDateSet.has(wDate)) {
+              provisionalDaily = true;
+              break;
+            }
+          }
         }
       }
       setHasProvisionalDailyWork(provisionalDaily);
@@ -173,7 +224,14 @@ export function useWageSummary() {
           return false;
         }
         if (!m.is_deleted) return true;
-        const memberWorks = workRes.data?.filter((w: any) => w.member_id === m.id) || [];
+        const mOfficeId = memberOfficeSettingsMap.get(m.id) || officeId;
+        const mClosingDay = (mOfficeId && officeClosingMap.get(mOfficeId)) || currentClosingDay;
+        const mPeriod = getPeriodForClosingMonth(monthStr, mClosingDay);
+        const memberWorks = (workRes.data || []).filter((w: any) =>
+          w.member_id === m.id &&
+          w.target_period >= mPeriod.startDate &&
+          w.target_period <= mPeriod.endDate
+        );
         const totalWorkTime = memberWorks.reduce((sum: number, w: any) => sum + Number(w.work_time), 0);
         return totalWorkTime > 0;
       }).map((m: any) => ({
@@ -212,9 +270,7 @@ export function useWageSummary() {
         }
       });
 
-      const memberOfficeSettingsMap = new Map<string, string>(
-        (officeSettingsRes.data || []).map((s: any) => [s.member_id, s.office_id])
-      );
+
 
       const taskMap = new Map<string, { taskName: string; projectName: string }>();
       (projectsRes.data || []).forEach((p: any) => {
@@ -270,8 +326,21 @@ export function useWageSummary() {
 
       const rows: WageRow[] = members.map((member: any) => {
         const dbRecord: any = dbWageRecordMap.get(member.id);
-        const memberWorks = workRes.data?.filter((w: any) => w.member_id === member.id) || [];
-        const memberAttendances = attendanceRecords.filter((a: any) => a.member_id === member.id);
+
+        const memberOfficeIdRaw = memberOfficeSettingsMap.get(member.id) || officeId || null;
+        const memberClosingDay = (memberOfficeIdRaw && officeClosingMap.get(memberOfficeIdRaw)) || currentClosingDay;
+        const memberPeriod = getPeriodForClosingMonth(monthStr, memberClosingDay);
+
+        const memberWorks = (workRes.data || []).filter((w: any) => 
+          w.member_id === member.id &&
+          w.target_period >= memberPeriod.startDate &&
+          w.target_period <= memberPeriod.endDate
+        );
+        const memberAttendances = attendanceRecords.filter((a: any) => 
+          a.member_id === member.id &&
+          a.target_period >= memberPeriod.startDate &&
+          a.target_period <= memberPeriod.endDate
+        );
         const totalWorkTime = memberWorks.reduce((sum: number, w: any) => sum + Number(w.work_time), 0);
 
         let calculatedBasicWage = 0;
@@ -994,7 +1063,8 @@ export function useWageSummary() {
     canConfirmWageSummary,
     isWageSummaryConfirmed,
     isMonthlySettlementConfirmed,
-    hasProvisionalDailyWork
+    hasProvisionalDailyWork,
+    closingPeriod
   };
 }
 

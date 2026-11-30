@@ -449,3 +449,101 @@ export function getDefaultTransactionDate(
 
   return today;
 }
+
+/**
+ * 締め日設定と対象年月（YYYY-MM）から、集計期間（開始日・終了日: YYYY-MM-DD）を算出する
+ * 
+ * @param targetMonth 'YYYY-MM'（対象月度）
+ * @param closingDay 1〜28、または 99（末日）
+ * @returns { startDate: string, endDate: string }
+ * 
+ * 例:
+ * - targetMonth='2026-07', closingDay=99 -> { startDate: '2026-07-01', endDate: '2026-07-31' }
+ * - targetMonth='2026-07', closingDay=25 -> { startDate: '2026-06-26', endDate: '2026-07-25' }
+ * - targetMonth='2026-07', closingDay=20 -> { startDate: '2026-06-21', endDate: '2026-07-20' }
+ */
+export function getPeriodForClosingMonth(
+  targetMonth: string,
+  closingDay: number = 99
+): { startDate: string; endDate: string } {
+  if (!targetMonth || !targetMonth.includes('-')) {
+    const today = getCurrentJSTDateOnly();
+    return { startDate: today, endDate: today };
+  }
+
+  const [yearStr, monthStr] = targetMonth.split('-');
+  const year = parseInt(yearStr, 10);
+  const month = parseInt(monthStr, 10);
+
+  const daysInCurrentMonth = new Date(year, month, 0).getDate();
+
+  // 99または29以上は末日締め
+  if (!closingDay || closingDay === 99 || closingDay >= 29) {
+    const startDate = `${year}-${String(month).padStart(2, '0')}-01`;
+    const endDate = `${year}-${String(month).padStart(2, '0')}-${String(daysInCurrentMonth).padStart(2, '0')}`;
+    return { startDate, endDate };
+  }
+
+  // 1〜28日の締め日
+  const actualEndDay = Math.min(closingDay, daysInCurrentMonth);
+  const endDate = `${year}-${String(month).padStart(2, '0')}-${String(actualEndDay).padStart(2, '0')}`;
+
+  // 前月の年月
+  const prevDate = new Date(year, month - 2, 1);
+  const prevYear = prevDate.getFullYear();
+  const prevMonth = prevDate.getMonth() + 1;
+  const daysInPrevMonth = new Date(prevYear, prevMonth, 0).getDate();
+
+  let startDate: string;
+  if (closingDay >= daysInPrevMonth) {
+    startDate = `${year}-${String(month).padStart(2, '0')}-01`;
+  } else {
+    const startDay = closingDay + 1;
+    startDate = `${prevYear}-${String(prevMonth).padStart(2, '0')}-${String(startDay).padStart(2, '0')}`;
+  }
+
+  return { startDate, endDate };
+}
+
+/**
+ * ある日付（YYYY-MM-DD）が、指定締め日においてどの月度（YYYY-MM）に属するか判定する
+ * 
+ * @param dateStr 'YYYY-MM-DD'
+ * @param closingDay 1〜28、または 99（末日）
+ * @returns 'YYYY-MM'（月度）
+ * 
+ * 例 (closingDay=25):
+ * - '2026-06-25' -> '2026-06'
+ * - '2026-06-26' -> '2026-07'
+ * - '2026-07-25' -> '2026-07'
+ */
+export function getClosingMonthForDate(
+  dateStr: string,
+  closingDay: number = 99
+): string {
+  if (!dateStr || !dateStr.includes('-')) {
+    return getCurrentJSTMonth();
+  }
+
+  const parts = dateStr.slice(0, 10).split('-');
+  const year = parseInt(parts[0], 10);
+  const month = parseInt(parts[1], 10);
+  const day = parseInt(parts[2], 10);
+
+  // 末日締め
+  if (!closingDay || closingDay === 99 || closingDay >= 29) {
+    return `${year}-${String(month).padStart(2, '0')}`;
+  }
+
+  // 締め日以内なら当月度
+  if (day <= closingDay) {
+    return `${year}-${String(month).padStart(2, '0')}`;
+  }
+
+  // 締め日を超えていれば翌月度
+  const nextDate = new Date(year, month, 1);
+  const nextYear = nextDate.getFullYear();
+  const nextMonth = nextDate.getMonth() + 1;
+  return `${nextYear}-${String(nextMonth).padStart(2, '0')}`;
+}
+

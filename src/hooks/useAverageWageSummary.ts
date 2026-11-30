@@ -1,5 +1,6 @@
 import { useState, useCallback } from 'react';
 import { supabase } from '../lib';
+import { getPeriodForClosingMonth } from '../utils';
 
 export type MonthlyAverageWageDetail = {
   month: string;              // '2026-04'
@@ -27,6 +28,10 @@ export type AnnualAverageWageRow = {
 export function useAverageWageSummary(officeId?: string) {
   const [data, setData] = useState<AnnualAverageWageRow[]>([]);
   const [loading, setLoading] = useState(false);
+  const [closingSetting, setClosingSetting] = useState<{ closingDay: number; calcBasis: string }>({
+    closingDay: 25,
+    calcBasis: 'payment_date'
+  });
 
   const fetchSummary = useCallback(async () => {
     try {
@@ -51,6 +56,9 @@ export function useAverageWageSummary(officeId?: string) {
         .select(
           'target_period, operating_days, total_utilization, avg_members_per_day, status, office_id'
         );
+      let closingQuery = supabase
+        .from('wage_closing_settings')
+        .select('*');
 
       if (officeId && officeId !== 'all') {
         workQuery = workQuery.eq('office_id', officeId);
@@ -58,6 +66,7 @@ export function useAverageWageSummary(officeId?: string) {
         finSnapQuery = finSnapQuery.eq('office_id', officeId);
         finRecQuery = finRecQuery.eq('office_id', officeId);
         sysSnapQuery = sysSnapQuery.eq('office_id', officeId);
+        closingQuery = closingQuery.eq('office_id', officeId);
       }
 
       const [
@@ -66,12 +75,14 @@ export function useAverageWageSummary(officeId?: string) {
         { data: finSnapRecords, error: finSnapError },
         { data: finRecRecords, error: finRecError },
         { data: sysSnapRecords, error: sysSnapError },
+        { data: closingSettings, error: closingError },
       ] = await Promise.all([
         workQuery,
         wageQuery,
         finSnapQuery,
         finRecQuery,
         sysSnapQuery,
+        closingQuery,
       ]);
 
       if (workError) throw workError;
@@ -79,6 +90,16 @@ export function useAverageWageSummary(officeId?: string) {
       if (finSnapError) throw finSnapError;
       if (finRecError) throw finRecError;
       if (sysSnapError) console.warn('service_provision_system_snapshot fetch failed:', sysSnapError);
+      if (closingError) console.warn('wage_closing_settings fetch failed:', closingError);
+
+      const matchedSetting = (closingSettings || [])[0];
+      const activeClosingDay = Number(matchedSetting?.closing_day) || 25;
+      const activeCalcBasis = matchedSetting?.average_wage_calc_basis || 'payment_date';
+      const activePaymentMonthType = matchedSetting?.payment_month_type || 'next';
+      setClosingSetting({
+        closingDay: activeClosingDay,
+        calcBasis: activeCalcBasis
+      });
 
       const sysSnapMap = new Map(
         (sysSnapRecords || [])
@@ -135,11 +156,15 @@ export function useAverageWageSummary(officeId?: string) {
           const monthStr = `${actualYear}-${m.toString().padStart(2, '0')}`;
           const monthLabel = `${actualYear}年${m.toString().padStart(2, '0')}月`;
 
-          // Filter work records for this month where work_time > 0
+          // 締め日設定に基づく集計期間（startDate〜endDate）
+          const closingPeriod = getPeriodForClosingMonth(monthStr, activeClosingDay);
+
+          // Filter work records for this month within closing period where work_time > 0
           const monthWork = (workRecords || []).filter(
             (r) =>
               r.target_period &&
-              r.target_period.startsWith(monthStr) &&
+              r.target_period >= closingPeriod.startDate &&
+              r.target_period <= closingPeriod.endDate &&
               Number(r.work_time) > 0
           );
 
@@ -167,12 +192,31 @@ export function useAverageWageSummary(officeId?: string) {
             avgMembersPerDay = operatingDays > 0 ? totalUtilization / operatingDays : 0;
           }
 
-          // Total wage paid
-          const monthWages = (wageRecords || []).filter((r) => r.target_period === monthStr);
-          const wageSumFromRecord = monthWages.reduce(
-            (sum, r) => sum + (Number(r.wage_total ?? r.payment) || 0),
-            0
-          );
+          // Total wage paid (工賃締め日基準または工賃支給日基準)
+          let wageSumFromRecord = 0;
+          if (activeCalcBasis === 'closing_date') {
+            // 工賃締め日基準：当該月度締めの工賃
+            const monthWages = (wageRecords || []).filter((r) => r.target_period === monthStr);
+            wageSumFromRecord = monthWages.reduce(
+              (sum, r) => sum + (Number(r.wage_total ?? r.payment) || 0),
+              0
+            );
+          } else {
+            // 工賃支給日基準：当該月に支給された工賃
+            let targetWageMonth = monthStr;
+            if (activePaymentMonthType === 'next') {
+              const pDate = new Date(actualYear, m - 2, 1);
+              targetWageMonth = `${pDate.getFullYear()}-${String(pDate.getMonth() + 1).padStart(2, '0')}`;
+            } else if (activePaymentMonthType === 'next_next') {
+              const pDate = new Date(actualYear, m - 3, 1);
+              targetWageMonth = `${pDate.getFullYear()}-${String(pDate.getMonth() + 1).padStart(2, '0')}`;
+            }
+            const monthWages = (wageRecords || []).filter((r) => r.target_period === targetWageMonth);
+            wageSumFromRecord = monthWages.reduce(
+              (sum, r) => sum + (Number(r.wage_total ?? r.payment) || 0),
+              0
+            );
+          }
 
           const monthFins = (finRecords || []).filter(
             (r) => r.target_period && r.target_period.startsWith(monthStr)
@@ -247,5 +291,6 @@ export function useAverageWageSummary(officeId?: string) {
     data,
     loading,
     fetchSummary,
+    closingSetting,
   };
 }

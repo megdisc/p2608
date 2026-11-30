@@ -22,7 +22,8 @@ export function WageSummaryPage() {
     totalPages,
     paginatedRows,
     canConfirmWageSummary,
-    isWageSummaryConfirmed
+    isWageSummaryConfirmed,
+    closingPeriod
   } = useWageSummary();
   const { showAlert } = useAlert();
 
@@ -386,6 +387,21 @@ export function WageSummaryPage() {
             >
               {BUTTON_LABELS.THIS_MONTH}
             </Button>
+            {closingPeriod.startDate && closingPeriod.endDate && (
+              <span style={{
+                fontSize: 'var(--text-caption)',
+                color: 'var(--color-text-subtle)',
+                backgroundColor: 'var(--color-bg-subtle)',
+                padding: '4px 10px',
+                borderRadius: 'var(--radius-sm)',
+                border: '1px solid var(--color-border)',
+                whiteSpace: 'nowrap',
+                display: 'inline-flex',
+                alignItems: 'center'
+              }}>
+                集計期間: {closingPeriod.startDate.replace(/-/g, '/')} 〜 {closingPeriod.endDate.replace(/-/g, '/')}（{closingPeriod.closingDay === 99 ? '末日締め' : `${closingPeriod.closingDay}日締め`}）
+              </span>
+            )}
             {isWageSummaryConfirmed ? (
               <span className="status-badge-confirmed">
                 {BADGE_LABELS.CONFIRMED}

@@ -6,7 +6,7 @@ import { useOffice } from '../contexts';
 
 export function AverageWagePage() {
   const { selectedOfficeId } = useOffice();
-  const { data, loading, fetchSummary } = useAverageWageSummary(selectedOfficeId);
+  const { data, loading, fetchSummary, closingSetting } = useAverageWageSummary(selectedOfficeId);
   const { isExpanded, toggleKey, setExpanded } = useAccordionTable();
 
   useEffect(() => {
@@ -22,8 +22,28 @@ export function AverageWagePage() {
 
   if (loading) return <div>{MESSAGES.LOADING}</div>;
 
+  const basisLabel = closingSetting?.calcBasis === 'closing_date' ? '工賃締め日基準' : '工賃支給日基準';
+  const closingDayLabel = closingSetting?.closingDay === 99 ? '末日締め' : `${closingSetting?.closingDay || 25}日締め`;
+
   return (
     <div className="table-container">
+      <div style={{
+        display: 'flex',
+        alignItems: 'center',
+        gap: 'var(--space-2)',
+        marginBottom: 'var(--space-2)',
+        fontSize: 'var(--text-caption)',
+        color: 'var(--color-text-subtle)'
+      }}>
+        <span style={{
+          backgroundColor: 'var(--color-bg-subtle)',
+          padding: '4px 10px',
+          borderRadius: 'var(--radius-sm)',
+          border: '1px solid var(--color-border)'
+        }}>
+          集計基準: <strong>{closingDayLabel}</strong> / 平均工賃算出基準: <strong>{basisLabel}</strong>
+        </span>
+      </div>
       <table className="inventory-table">
         <thead>
           <tr>

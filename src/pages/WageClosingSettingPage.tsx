@@ -11,6 +11,7 @@ import {
   formatClosingMonthType,
 } from '../constants';
 import { useWageClosingSettings, type WageClosingSettingItem } from '../hooks';
+import { getCurrentJSTDateOnly } from '../utils';
 
 export function WageClosingSettingPage() {
   const { items, loading, fetchWageClosingSettings, batchSaveWageClosingSettings } = useWageClosingSettings();
@@ -93,7 +94,7 @@ export function WageClosingSettingPage() {
       payment_month_type: 'next',
       payment_day: 10,
       average_wage_calc_basis: 'payment_date',
-      valid_from: new Date().toISOString().slice(0, 10),
+      valid_from: getCurrentJSTDateOnly(),
       valid_to: null,
     } as WageClosingSettingItem;
   };

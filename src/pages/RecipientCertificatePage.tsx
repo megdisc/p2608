@@ -12,7 +12,7 @@ import {
   WORDS_COMMON,
 } from '../constants';
 import { useRecipientCertificates, type MemberRecipientCertificateGridRow } from '../hooks';
-import { recomputeHistoryPeriods } from '../utils';
+import { recomputeHistoryPeriods, getCurrentJSTDateOnly } from '../utils';
 import type { MemberRecipientCertificateItem, OfficeTableItem } from '../types';
 
 export function RecipientCertificatePage() {
@@ -182,7 +182,7 @@ export function RecipientCertificatePage() {
   };
 
   const handleAddSubRow = (_parentId: string) => {
-    const today = new Date().toISOString().substring(0, 10);
+    const today = getCurrentJSTDateOnly();
 
     return {
       id: `CRT-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,

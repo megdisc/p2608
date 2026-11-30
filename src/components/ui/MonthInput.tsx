@@ -1,5 +1,6 @@
 import { useState, useRef } from 'react';
 import { MonthDisplay } from './MonthDisplay';
+import { getCurrentJSTMonth } from '../../utils';
 
 export type MonthInputProps = {
   value: string;
@@ -15,6 +16,9 @@ export function MonthInput({ value, onChange, className = '', style }: MonthInpu
 
   const handleContainerClick = () => {
     setIsEditing(true);
+    if (!value) {
+      onChange(getCurrentJSTMonth());
+    }
     setTimeout(() => {
       if (inputRef.current) {
         inputRef.current.focus();
@@ -34,7 +38,7 @@ export function MonthInput({ value, onChange, className = '', style }: MonthInpu
       <input
         ref={inputRef}
         type="month"
-        value={value}
+        value={value || getCurrentJSTMonth()}
         onChange={(e) => {
           if (e.target.value) {
             onChange(e.target.value);

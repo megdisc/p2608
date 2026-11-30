@@ -4,7 +4,7 @@ import { TABLE_COLUMNS, PAGE_NAMES, MESSAGES, WORDS_ORG_LOCATION, OPTIONS } from
 import type { ProjectItem } from '../types';
 import { useAlert, useOffice } from '../contexts';
 import { useProjects } from '../hooks';
-import { isProjectFinished, generateNextUnifiedCode } from '../utils';
+import { isProjectFinished, generateNextUnifiedCode, getCurrentJSTDateOnly } from '../utils';
 
 export function ProjectPage() {
   const { items, allCodes, dbClients, dbSkills, dbSkillLevels, loading, fetchProjects, batchSaveProjects } = useProjects();
@@ -162,7 +162,7 @@ export function ProjectPage() {
       code: generateNextUnifiedCode(existingCodes, 'P-'),
       name: '',
       projectType: 'ongoing',
-      startDate: new Date().toISOString().slice(0, 10),
+      startDate: getCurrentJSTDateOnly(),
       endDate: '',
       customerId: '',
       tasks: [],

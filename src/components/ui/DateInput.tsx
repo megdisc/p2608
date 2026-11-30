@@ -1,5 +1,6 @@
 import { useState, useRef } from 'react';
 import { DateDisplay } from './DateDisplay';
+import { getCurrentJSTDateOnly } from '../../utils';
 
 export type DateInputProps = {
   value: string;
@@ -17,6 +18,9 @@ export function DateInput({ value, onChange, className = '', style, disabled }: 
   const handleContainerClick = () => {
     if (disabled) return;
     setIsEditing(true);
+    if (!value) {
+      onChange(getCurrentJSTDateOnly());
+    }
     setTimeout(() => {
       if (inputRef.current) {
         inputRef.current.focus();
@@ -47,7 +51,7 @@ export function DateInput({ value, onChange, className = '', style, disabled }: 
       <input
         ref={inputRef}
         type="date"
-        value={value}
+        value={value || getCurrentJSTDateOnly()}
         onChange={(e) => {
           onChange(e.target.value || '');
         }}

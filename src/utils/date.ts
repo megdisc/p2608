@@ -190,6 +190,22 @@ export function getCurrentJSTMonth(): string {
 }
 
 /**
+ * Returns the current time formatted as "HH:mm" in JST
+ */
+export function getCurrentJSTTimeOnly(): string {
+  const parts = getJSTParts(new Date());
+  return `${parts.hour}:${parts.minute}`;
+}
+
+/**
+ * Returns the current year as a number in JST
+ */
+export function getCurrentJSTYear(): number {
+  const parts = getJSTParts(new Date());
+  return parseInt(parts.year, 10);
+}
+
+/**
  * Given a "YYYY-MM" string, returns the previous month "YYYY-MM"
  */
 export function getPreviousMonth(yearMonth: string): string {

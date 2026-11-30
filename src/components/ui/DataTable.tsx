@@ -6,7 +6,7 @@ import { Select } from './Select';
 import { RadioButton } from './RadioButton';
 import { DateTimeInput } from './DateTimeInput';
 import { BUTTON_LABELS, TABLE_COLUMNS, MESSAGES } from '../../constants';
-import { formatJSTDateOnly, getCurrentJSTDateOnly, getCurrentJSTMonth, compareValues } from '../../utils';
+import { formatJSTDateOnly, getCurrentJSTDateOnly, getCurrentJSTMonth, getCurrentJSTTimeOnly, compareValues } from '../../utils';
 
 import { DateInput } from './DateInput';
 import { DateDisplay } from './DateDisplay';
@@ -636,6 +636,24 @@ export function DataTable<T extends { id: string }>({
             checked={Boolean(value)}
             onChange={(e) => {
               handleCellChange(item.id, col.key, e.target.checked, col, isSubItem, parentId, isSubSubItem, subParentId);
+            }}
+          />
+        );
+      }
+
+      if (col.inputType === 'time') {
+        const handleTimeFocus = () => {
+          if (!value) {
+            handleCellChange(item.id, col.key, getCurrentJSTTimeOnly(), col, isSubItem, parentId, isSubSubItem, subParentId);
+          }
+        };
+        return (
+          <Input 
+            type="time" 
+            value={value || ''} 
+            onFocus={handleTimeFocus}
+            onChange={(e) => {
+              handleCellChange(item.id, col.key, e.target.value, col, isSubItem, parentId, isSubSubItem, subParentId);
             }}
           />
         );

@@ -1,5 +1,6 @@
 import { useState, useRef } from 'react';
 import { DateTimeDisplay } from './DateTimeDisplay';
+import { getCurrentJSTDateOnly, getCurrentJSTTimeOnly } from '../../utils';
 
 export type DateTimeInputProps = {
   value: string;
@@ -11,10 +12,14 @@ export function DateTimeInput({ value, onChange, className = '' }: DateTimeInput
   const [isEditing, setIsEditing] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const inputValue = typeof value === 'string' ? value.replace(' ', 'T') : value;
+  const defaultDateTime = `${getCurrentJSTDateOnly()}T${getCurrentJSTTimeOnly()}`;
+  const inputValue = typeof value === 'string' && value ? value.replace(' ', 'T') : (value ? value : defaultDateTime);
 
   const handleContainerClick = () => {
     setIsEditing(true);
+    if (!value) {
+      onChange(`${getCurrentJSTDateOnly()} ${getCurrentJSTTimeOnly()}`);
+    }
     setTimeout(() => {
       if (inputRef.current) {
         inputRef.current.focus();

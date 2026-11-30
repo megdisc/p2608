@@ -10,6 +10,7 @@ import {
   formatClosingMonthType,
 } from '../constants';
 import { useSalaryClosingSettings, type SalaryClosingSettingItem } from '../hooks';
+import { getCurrentJSTDateOnly } from '../utils';
 
 export function SalaryClosingSettingPage() {
   const { items, loading, fetchSalaryClosingSettings, batchSaveSalaryClosingSettings } = useSalaryClosingSettings();
@@ -79,7 +80,7 @@ export function SalaryClosingSettingPage() {
       closing_day: 20,
       payment_month_type: 'next',
       payment_day: 10,
-      valid_from: new Date().toISOString().slice(0, 10),
+      valid_from: getCurrentJSTDateOnly(),
       valid_to: null,
     } as SalaryClosingSettingItem;
   };

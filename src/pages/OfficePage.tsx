@@ -4,7 +4,7 @@ import type { OfficeItem } from '../hooks';
 import { useAlert } from '../contexts';
 import { MESSAGES, TABLE_COLUMNS } from '../constants';
 import { useOffices } from '../hooks';
-import { generateNextUnifiedCode } from '../utils';
+import { generateNextUnifiedCode, getCurrentJSTDateOnly } from '../utils';
 
 export function OfficePage() {
   const { items, loading, fetchOffices, batchSaveOffices } = useOffices();
@@ -65,7 +65,7 @@ export function OfficePage() {
       name: '',
       short_name: '',
       standard_weekly_hours: 40.0,
-      valid_from: '2024-07-01',
+      valid_from: getCurrentJSTDateOnly(),
       valid_to: '',
       postal_code_prefix: '',
       postal_code_suffix: '',

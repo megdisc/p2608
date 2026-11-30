@@ -4,7 +4,7 @@ import { TABLE_COLUMNS, PAGE_NAMES, MESSAGES, WORDS_COMMON } from '../constants'
 import { useAlert, useOffice } from '../contexts';
 import { useBaseWageAssignments } from '../hooks';
 import type { MemberWageAssignmentGridRow, MemberWageSettingItem } from '../types';
-import { getPreviousMonth } from '../utils';
+import { getPreviousMonth, getCurrentJSTMonth } from '../utils';
 
 export function BaseWageAssignmentPage() {
   const { items, baseWages, loading, fetchAssignments, batchSaveAssignments } = useBaseWageAssignments();
@@ -144,7 +144,7 @@ export function BaseWageAssignmentPage() {
 
   const handleAddSubRow = (parentId: string) => {
     const currentParent = items.find(i => i.id === parentId);
-    const currentMonth = new Date().toISOString().substring(0, 7);
+    const currentMonth = getCurrentJSTMonth();
 
     // 既存の最も新しい startPeriod を確認
     let defaultStartPeriod = currentMonth;

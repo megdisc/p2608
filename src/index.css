@@ -618,6 +618,51 @@ th.sticky-right {
   max-height: none;
 }
 
+/* アコーディオンテーブル行スタイル */
+.accordion-parent-row {
+  cursor: pointer;
+  background-color: var(--color-bg-subtle);
+  font-weight: var(--weight-heading);
+  user-select: none;
+  transition: background-color 0.15s ease;
+}
+
+.inventory-table tbody tr.accordion-parent-row:hover td {
+  background-color: var(--palette-gray-200);
+}
+
+.accordion-toggle-icon {
+  font-size: var(--text-caption);
+  margin-right: var(--space-2);
+  display: inline-block;
+  transition: transform 0.2s ease;
+  line-height: 1;
+}
+
+.accordion-toggle-icon.is-expanded {
+  transform: rotate(90deg);
+}
+
+.accordion-child-row {
+  transition: background-color 0.15s ease;
+}
+
+.inventory-table tbody tr.accordion-child-row:hover td {
+  background-color: var(--palette-gray-50);
+}
+
+.accordion-child-cell {
+  text-align: left;
+  padding-left: var(--space-8) !important;
+  color: var(--color-text-muted);
+}
+
+.accordion-tree-symbol {
+  color: var(--color-border);
+  margin-right: var(--space-1);
+  user-select: none;
+}
+
 /* Action Buttons for DataTable */
 .action-btn {
   height: 28px;

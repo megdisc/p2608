@@ -1,5 +1,14 @@
-import { useEffect, useState } from 'react';
-import { MultiRowHeader, type HeaderCell, YearInput, Button, CurrencyDisplay } from '../components/ui';
+import { useEffect, useState, Fragment } from 'react';
+import {
+  MultiRowHeader,
+  type HeaderCell,
+  YearInput,
+  Button,
+  CurrencyDisplay,
+  useAccordionTable,
+  AccordionToggleIcon,
+  AccordionChildCell,
+} from '../components/ui';
 import { MESSAGES, TABLE_COLUMNS } from '../constants';
 import { useAlert, useOffice } from '../contexts';
 import { useProjectFinancialSummary } from '../hooks';
@@ -9,7 +18,12 @@ export function ProjectFinancialSummaryPage() {
   const [currentYear, setCurrentYear] = useState(() => new Date().getFullYear().toString());
   const { data, loading, fetchSummary } = useProjectFinancialSummary(currentYear, selectedOfficeId);
   const { showAlert } = useAlert();
-  const [sortConfig, setSortConfig] = useState<{ key: string, direction: 'asc' | 'desc' } | null>({ key: 'projectCode', direction: 'desc' });
+  const [sortConfig, setSortConfig] = useState<{ key: string; direction: 'asc' | 'desc' } | null>({
+    key: 'projectCode',
+    direction: 'asc',
+  });
+
+  const { isExpanded, toggleKey, setExpanded } = useAccordionTable();
 
   useEffect(() => {
     fetchSummary().catch(() => {
@@ -17,8 +31,15 @@ export function ProjectFinancialSummaryPage() {
     });
   }, [fetchSummary, showAlert]);
 
+  // データ取得時、先頭案件を初期展開
+  useEffect(() => {
+    if (data.length > 0) {
+      setExpanded(data[0].id, true);
+    }
+  }, [data, setExpanded]);
+
   const handleSort = (key: string) => {
-    setSortConfig(current => {
+    setSortConfig((current) => {
       if (current && current.key === key) {
         return { key, direction: current.direction === 'asc' ? 'desc' : 'asc' };
       }
@@ -29,13 +50,13 @@ export function ProjectFinancialSummaryPage() {
   const sortedData = [...data].sort((a, b) => {
     if (!sortConfig) return 0;
     if (sortConfig.key === 'projectCode') {
-      return sortConfig.direction === 'asc' 
-        ? a.projectCode.localeCompare(b.projectCode, 'ja') 
+      return sortConfig.direction === 'asc'
+        ? a.projectCode.localeCompare(b.projectCode, 'ja')
         : b.projectCode.localeCompare(a.projectCode, 'ja');
     }
     if (sortConfig.key === 'projectName') {
-      return sortConfig.direction === 'asc' 
-        ? a.projectName.localeCompare(b.projectName, 'ja') 
+      return sortConfig.direction === 'asc'
+        ? a.projectName.localeCompare(b.projectName, 'ja')
         : b.projectName.localeCompare(a.projectName, 'ja');
     }
     return 0;
@@ -73,7 +94,7 @@ export function ProjectFinancialSummaryPage() {
   const headerRows: HeaderCell[][] = [
     [
       { label: TABLE_COLUMNS.PROJECT_ID, rowSpan: 2, width: '120px', sortKey: 'projectCode' },
-      { label: TABLE_COLUMNS.PROJECT_NAME, rowSpan: 2, width: '160px', sortKey: 'projectName' },
+      { label: TABLE_COLUMNS.PROJECT_NAME, rowSpan: 2, width: '180px', sortKey: 'projectName' },
       { label: TABLE_COLUMNS.REVENUE, colSpan: 2 },
       { label: TABLE_COLUMNS.EXPENSE, colSpan: 6 },
       { label: TABLE_COLUMNS.RESERVE, colSpan: 3 },
@@ -90,8 +111,8 @@ export function ProjectFinancialSummaryPage() {
       { label: TABLE_COLUMNS.TOTAL },
       { label: TABLE_COLUMNS.SUBJECT_RESERVE_WAGE },
       { label: TABLE_COLUMNS.SUBJECT_RESERVE_EQUIPMENT },
-      { label: TABLE_COLUMNS.TOTAL }
-    ]
+      { label: TABLE_COLUMNS.TOTAL },
+    ],
   ];
 
   if (loading) return <div>{MESSAGES.LOADING}</div>;
@@ -104,44 +125,124 @@ export function ProjectFinancialSummaryPage() {
           {sortedData.length === 0 ? (
             <tbody>
               <tr>
-                <td colSpan={14} className="empty-message">表示するデータがありません</td>
+                <td colSpan={14} className="empty-message">
+                  表示するデータがありません
+                </td>
               </tr>
             </tbody>
           ) : (
             <tbody>
               {sortedData.map((row) => {
+                const expanded = isExpanded(row.id);
                 const surplus = row.revTotal - (row.expTotal + row.resTotal);
-                return (
-                  <tr key={row.id}>
-                    <td>{row.projectCode}</td>
-                    <td style={{ fontWeight: 'var(--weight-heading)' }}>{row.projectName}</td>
-                    <td className="text-right"><CurrencyDisplay value={row.revSales} /></td>
-                    <td className="text-right font-heading">
-                      <CurrencyDisplay value={row.revTotal} />
-                    </td>
-                    
-                    <td className="text-right"><CurrencyDisplay value={row.expMaterial} /></td>
-                    <td className="text-right"><CurrencyDisplay value={row.expLaborMember} /></td>
-                    <td className="text-right"><CurrencyDisplay value={row.expLaborOther} /></td>
-                    <td className="text-right"><CurrencyDisplay value={row.expOutsource} /></td>
-                    <td className="text-right"><CurrencyDisplay value={row.expOther} /></td>
-                    <td className="text-right font-heading">
-                      <CurrencyDisplay value={row.expTotal} />
-                    </td>
-                    
-                    <td className="text-right"><CurrencyDisplay value={row.resWage} /></td>
-                    <td className="text-right"><CurrencyDisplay value={row.resEquipment} /></td>
-                    <td className="text-right font-heading">
-                      <CurrencyDisplay value={row.resTotal} />
-                    </td>
 
-                    <td className="text-right font-heading">
-                      <CurrencyDisplay value={surplus} />
-                    </td>
-                  </tr>
+                return (
+                  <Fragment key={row.id}>
+                    {/* 案件親行（年合計） */}
+                    <tr
+                      onClick={() => toggleKey(row.id)}
+                      className="accordion-parent-row"
+                    >
+                      <td>{row.projectCode}</td>
+                      <td>
+                        <AccordionToggleIcon isExpanded={expanded} />
+                        {row.projectName}
+                      </td>
+                      <td className="text-right">
+                        <CurrencyDisplay value={row.revSales} />
+                      </td>
+                      <td className="text-right font-heading">
+                        <CurrencyDisplay value={row.revTotal} />
+                      </td>
+
+                      <td className="text-right">
+                        <CurrencyDisplay value={row.expMaterial} />
+                      </td>
+                      <td className="text-right">
+                        <CurrencyDisplay value={row.expLaborMember} />
+                      </td>
+                      <td className="text-right">
+                        <CurrencyDisplay value={row.expLaborOther} />
+                      </td>
+                      <td className="text-right">
+                        <CurrencyDisplay value={row.expOutsource} />
+                      </td>
+                      <td className="text-right">
+                        <CurrencyDisplay value={row.expOther} />
+                      </td>
+                      <td className="text-right font-heading">
+                        <CurrencyDisplay value={row.expTotal} />
+                      </td>
+
+                      <td className="text-right">
+                        <CurrencyDisplay value={row.resWage} />
+                      </td>
+                      <td className="text-right">
+                        <CurrencyDisplay value={row.resEquipment} />
+                      </td>
+                      <td className="text-right font-heading">
+                        <CurrencyDisplay value={row.resTotal} />
+                      </td>
+
+                      <td className="text-right font-heading">
+                        <CurrencyDisplay value={surplus} />
+                      </td>
+                    </tr>
+
+                    {/* 案件の月別明細子行（アコーディオン展開） */}
+                    {expanded &&
+                      row.monthlyDetails.map((month) => {
+                        const mSurplus = month.revTotal - (month.expTotal + month.resTotal);
+                        return (
+                          <tr key={month.month} className="accordion-child-row">
+                            <AccordionChildCell colSpan={2} label={month.monthLabel} />
+                            <td className="text-right">
+                              <CurrencyDisplay value={month.revSales} />
+                            </td>
+                            <td className="text-right font-heading">
+                              <CurrencyDisplay value={month.revTotal} />
+                            </td>
+
+                            <td className="text-right">
+                              <CurrencyDisplay value={month.expMaterial} />
+                            </td>
+                            <td className="text-right">
+                              <CurrencyDisplay value={month.expLaborMember} />
+                            </td>
+                            <td className="text-right">
+                              <CurrencyDisplay value={month.expLaborOther} />
+                            </td>
+                            <td className="text-right">
+                              <CurrencyDisplay value={month.expOutsource} />
+                            </td>
+                            <td className="text-right">
+                              <CurrencyDisplay value={month.expOther} />
+                            </td>
+                            <td className="text-right font-heading">
+                              <CurrencyDisplay value={month.expTotal} />
+                            </td>
+
+                            <td className="text-right">
+                              <CurrencyDisplay value={month.resWage} />
+                            </td>
+                            <td className="text-right">
+                              <CurrencyDisplay value={month.resEquipment} />
+                            </td>
+                            <td className="text-right font-heading">
+                              <CurrencyDisplay value={month.resTotal} />
+                            </td>
+
+                            <td className="text-right font-heading">
+                              <CurrencyDisplay value={mSurplus} />
+                            </td>
+                          </tr>
+                        );
+                      })}
+                  </Fragment>
                 );
               })}
 
+              {/* 全案件累計行 */}
               <tr className="font-heading row-bg-subtle">
                 <td colSpan={2} style={{ fontWeight: 'var(--weight-heading)' }}>
                   {currentYear}年累計
@@ -152,7 +253,7 @@ export function ProjectFinancialSummaryPage() {
                 <td className="text-right font-heading">
                   <CurrencyDisplay value={totals.revTotal} />
                 </td>
-                
+
                 <td className="text-right font-heading">
                   <CurrencyDisplay value={totals.expMaterial} />
                 </td>
@@ -171,7 +272,7 @@ export function ProjectFinancialSummaryPage() {
                 <td className="text-right font-heading">
                   <CurrencyDisplay value={totals.expTotal} />
                 </td>
-                
+
                 <td className="text-right font-heading">
                   <CurrencyDisplay value={totals.resWage} />
                 </td>
@@ -194,7 +295,7 @@ export function ProjectFinancialSummaryPage() {
       <div className="action-bar">
         <div className="filter-controls">
           <div className="flex-row">
-            <Button 
+            <Button
               className="btn-circle"
               onClick={() => {
                 setCurrentYear(String(parseInt(currentYear) - 1));
@@ -202,13 +303,13 @@ export function ProjectFinancialSummaryPage() {
             >
               ＜
             </Button>
-            <YearInput 
+            <YearInput
               value={currentYear}
               onChange={setCurrentYear}
               className="date-filter-pill"
               style={{ width: 'auto', minWidth: '100px' }}
             />
-            <Button 
+            <Button
               className="btn-circle"
               onClick={() => {
                 setCurrentYear(String(parseInt(currentYear) + 1));
@@ -216,7 +317,7 @@ export function ProjectFinancialSummaryPage() {
             >
               ＞
             </Button>
-            <Button 
+            <Button
               variant="secondary"
               className="btn-compact"
               onClick={() => setCurrentYear(new Date().getFullYear().toString())}

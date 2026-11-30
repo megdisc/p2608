@@ -2,6 +2,22 @@ import { useState, useCallback } from 'react';
 import { supabase } from '../lib';
 import { WORDS_PROJECT } from '../constants';
 
+export type MonthlyProjectFinancialDetail = {
+  month: string;        // '2026-01'
+  monthLabel: string;   // '2026年01月'
+  revSales: number;
+  revTotal: number;
+  expMaterial: number;
+  expLaborMember: number;
+  expLaborOther: number;
+  expOutsource: number;
+  expOther: number;
+  expTotal: number;
+  resWage: number;
+  resEquipment: number;
+  resTotal: number;
+};
+
 export type ProjectFinancialSummaryRow = {
   id: string;
   projectCode: string;
@@ -17,7 +33,94 @@ export type ProjectFinancialSummaryRow = {
   resWage: number;
   resEquipment: number;
   resTotal: number;
+  monthlyDetails: MonthlyProjectFinancialDetail[];
 };
+
+type RawProjectFinancialRecord = {
+  id: string;
+  project_id?: string | null;
+  type?: string | null;
+  subject?: string | null;
+  amount?: number | null;
+  target_period?: string | null;
+  activity_category?: string | null;
+  office_id?: string | null;
+};
+
+function calcProjectFinancialMetrics(records: RawProjectFinancialRecord[]) {
+  let revSales = 0;
+  let revTotal = 0;
+  let expMaterial = 0;
+  let expLaborMember = 0;
+  let expLaborOther = 0;
+  let expOutsource = 0;
+  let expOther = 0;
+  let expTotal = 0;
+  let resWage = 0;
+  let resEquipment = 0;
+  let resTotal = 0;
+
+  records.forEach((r) => {
+    const amount = Number(r.amount) || 0;
+    const subj = r.subject || '';
+    if (r.type === 'revenue') {
+      revTotal += amount;
+      revSales += amount;
+    } else if (r.type === 'expense') {
+      expTotal += amount;
+      if (subj === WORDS_PROJECT.SUBJECT_EXPENSE_MATERIAL || subj.includes('材料費')) {
+        expMaterial += amount;
+      } else if (
+        subj === WORDS_PROJECT.SUBJECT_EXPENSE_LABOR_MEMBER ||
+        subj.includes('労務費（利用者工賃）') ||
+        subj.includes('メンバー工賃') ||
+        subj.includes('基本工賃') ||
+        subj.includes('工賃')
+      ) {
+        expLaborMember += amount;
+      } else if (
+        subj === WORDS_PROJECT.SUBJECT_EXPENSE_LABOR_OTHER ||
+        subj.includes('労務費（利用者工賃以外）') ||
+        subj.includes('労務費（その他）') ||
+        subj.includes('その他人件費')
+      ) {
+        expLaborOther += amount;
+      } else if (subj === WORDS_PROJECT.SUBJECT_EXPENSE_OUTSOURCE || subj.includes('外注加工費')) {
+        expOutsource += amount;
+      } else {
+        expOther += amount;
+      }
+    } else if (r.type === 'reserve') {
+      resTotal += amount;
+      if (subj === WORDS_PROJECT.SUBJECT_RESERVE_WAGE || subj.includes('工賃変動積立金')) {
+        resWage += amount;
+      } else if (
+        subj === WORDS_PROJECT.SUBJECT_RESERVE_EQUIPMENT ||
+        subj.includes('設備等修繕維持積立金') ||
+        subj.includes('設備等整備積立金') ||
+        subj.includes('積立金')
+      ) {
+        resEquipment += amount;
+      } else {
+        resEquipment += amount;
+      }
+    }
+  });
+
+  return {
+    revSales,
+    revTotal,
+    expMaterial,
+    expLaborMember,
+    expLaborOther,
+    expOutsource,
+    expOther,
+    expTotal,
+    resWage,
+    resEquipment,
+    resTotal,
+  };
+}
 
 export function useProjectFinancialSummary(year: string, officeId?: string) {
   const [data, setData] = useState<ProjectFinancialSummaryRow[]>([]);
@@ -26,8 +129,12 @@ export function useProjectFinancialSummary(year: string, officeId?: string) {
   const fetchSummary = useCallback(async () => {
     try {
       setLoading(true);
-      let projQuery = supabase.from('projects').select('id, name, code, office_id').eq('is_deleted', false).order('code', { ascending: true });
-      
+      let projQuery = supabase
+        .from('projects')
+        .select('id, name, code, office_id')
+        .eq('is_deleted', false)
+        .order('code', { ascending: true });
+
       let closingsQuery = supabase
         .from('monthly_closings')
         .select('target_period, is_financial_confirmed')
@@ -58,32 +165,20 @@ export function useProjectFinancialSummary(year: string, officeId?: string) {
         { data: projData, error: projError },
         { data: closingsData },
         { data: snapData },
-        { data: recData, error: recError }
-      ] = await Promise.all([
-        projQuery,
-        closingsQuery,
-        snapQuery,
-        recQuery
-      ]);
+        { data: recData, error: recError },
+      ] = await Promise.all([projQuery, closingsQuery, snapQuery, recQuery]);
 
       if (projError) throw projError;
       if (recError) throw recError;
 
-      const confirmedMonths = new Set((closingsData || []).map((c: { target_period: string }) => c.target_period));
+      const confirmedMonths = new Set(
+        (closingsData || []).map((c: { target_period: string }) => c.target_period)
+      );
       const snapRecords = snapData || [];
       const actRecords = recData || [];
-      const snapMonthSet = new Set(snapRecords.map(r => r.target_period ? r.target_period.substring(0, 7) : ''));
-
-      type RawProjectFinancialRecord = {
-        id: string;
-        project_id?: string | null;
-        type?: string | null;
-        subject?: string | null;
-        amount?: number | null;
-        target_period?: string | null;
-        activity_category?: string | null;
-        office_id?: string | null;
-      };
+      const snapMonthSet = new Set(
+        snapRecords.map((r) => (r.target_period ? r.target_period.substring(0, 7) : ''))
+      );
 
       // 各月ごとに確定済み月はスナップショット、未確定月はレコード系を採用
       const mergedRecords: RawProjectFinancialRecord[] = [];
@@ -92,9 +187,13 @@ export function useProjectFinancialSummary(year: string, officeId?: string) {
         const isClosed = confirmedMonths.has(monthStr);
 
         if (isClosed && snapMonthSet.has(monthStr)) {
-          mergedRecords.push(...snapRecords.filter(r => r.target_period && r.target_period.startsWith(monthStr)));
+          mergedRecords.push(
+            ...snapRecords.filter((r) => r.target_period && r.target_period.startsWith(monthStr))
+          );
         } else {
-          mergedRecords.push(...actRecords.filter(r => r.target_period && r.target_period.startsWith(monthStr)));
+          mergedRecords.push(
+            ...actRecords.filter((r) => r.target_period && r.target_period.startsWith(monthStr))
+          );
         }
       }
 
@@ -105,65 +204,29 @@ export function useProjectFinancialSummary(year: string, officeId?: string) {
 
         const rows: ProjectFinancialSummaryRow[] = filteredProjData.map((p: any) => {
           const pRecs = productionRecords.filter((r: any) => r.project_id === p.id);
+          const annualMetrics = calcProjectFinancialMetrics(pRecs);
 
-          let revSales = 0;
-          let revTotal = 0;
-          let expMaterial = 0;
-          let expLaborMember = 0;
-          let expLaborOther = 0;
-          let expOutsource = 0;
-          let expOther = 0;
-          let expTotal = 0;
-          let resWage = 0;
-          let resEquipment = 0;
-          let resTotal = 0;
+          // 1月〜12月の月別詳細
+          const monthlyDetails: MonthlyProjectFinancialDetail[] = [];
+          for (let m = 1; m <= 12; m++) {
+            const mStr = `${year}-${m.toString().padStart(2, '0')}`;
+            const mLabel = `${year}年${m.toString().padStart(2, '0')}月`;
+            const mRecs = pRecs.filter((r) => r.target_period && r.target_period.startsWith(mStr));
+            const mMetrics = calcProjectFinancialMetrics(mRecs);
 
-          pRecs.forEach((r: any) => {
-            const amount = Number(r.amount) || 0;
-            const subj = r.subject || '';
-            if (r.type === 'revenue') {
-              revTotal += amount;
-              revSales += amount;
-            } else if (r.type === 'expense') {
-              expTotal += amount;
-              if (subj === WORDS_PROJECT.SUBJECT_EXPENSE_MATERIAL || subj.includes('材料費')) {
-                expMaterial += amount;
-              } else if (subj === WORDS_PROJECT.SUBJECT_EXPENSE_LABOR_MEMBER || subj.includes('労務費（利用者工賃）') || subj.includes('メンバー工賃') || subj.includes('基本工賃') || subj.includes('工賃')) {
-                expLaborMember += amount;
-              } else if (subj === WORDS_PROJECT.SUBJECT_EXPENSE_LABOR_OTHER || subj.includes('労務費（利用者工賃以外）') || subj.includes('労務費（その他）') || subj.includes('その他人件費')) {
-                expLaborOther += amount;
-              } else if (subj === WORDS_PROJECT.SUBJECT_EXPENSE_OUTSOURCE || subj.includes('外注加工費')) {
-                expOutsource += amount;
-              } else {
-                expOther += amount;
-              }
-            } else if (r.type === 'reserve') {
-              resTotal += amount;
-              if (subj === WORDS_PROJECT.SUBJECT_RESERVE_WAGE || subj.includes('工賃変動積立金')) {
-                resWage += amount;
-              } else if (subj === WORDS_PROJECT.SUBJECT_RESERVE_EQUIPMENT || subj.includes('設備等修繕維持積立金') || subj.includes('設備等整備積立金') || subj.includes('積立金')) {
-                resEquipment += amount;
-              } else {
-                resEquipment += amount;
-              }
-            }
-          });
+            monthlyDetails.push({
+              month: mStr,
+              monthLabel: mLabel,
+              ...mMetrics,
+            });
+          }
 
           return {
             id: p.id,
             projectCode: p.code || '',
             projectName: p.name,
-            revSales,
-            revTotal,
-            expMaterial,
-            expLaborMember,
-            expLaborOther,
-            expOutsource,
-            expOther,
-            expTotal,
-            resWage,
-            resEquipment,
-            resTotal
+            ...annualMetrics,
+            monthlyDetails,
           };
         });
 
@@ -180,6 +243,6 @@ export function useProjectFinancialSummary(year: string, officeId?: string) {
   return {
     data,
     loading,
-    fetchSummary
+    fetchSummary,
   };
 }

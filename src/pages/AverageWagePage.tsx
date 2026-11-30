@@ -1,5 +1,5 @@
-import { useState, useEffect, Fragment } from 'react';
-import { CurrencyDisplay, NumberDisplay } from '../components/ui';
+import { useEffect, Fragment } from 'react';
+import { CurrencyDisplay, NumberDisplay, useAccordionTable, AccordionToggleIcon, AccordionChildCell } from '../components/ui';
 import { useAverageWageSummary } from '../hooks';
 import { MESSAGES, TABLE_COLUMNS } from '../constants';
 import { useOffice } from '../contexts';
@@ -7,7 +7,7 @@ import { useOffice } from '../contexts';
 export function AverageWagePage() {
   const { selectedOfficeId } = useOffice();
   const { data, loading, fetchSummary } = useAverageWageSummary(selectedOfficeId);
-  const [expandedYears, setExpandedYears] = useState<Record<string, boolean>>({});
+  const { isExpanded, toggleKey, setExpanded } = useAccordionTable();
 
   useEffect(() => {
     fetchSummary();
@@ -16,21 +16,9 @@ export function AverageWagePage() {
   // Default expand latest year once data is loaded
   useEffect(() => {
     if (data.length > 0) {
-      setExpandedYears(prev => {
-        if (Object.keys(prev).length === 0) {
-          return { [data[0].year]: true };
-        }
-        return prev;
-      });
+      setExpanded(data[0].year, true);
     }
-  }, [data]);
-
-  const toggleYear = (year: string) => {
-    setExpandedYears(prev => ({
-      ...prev,
-      [year]: !prev[year]
-    }));
-  };
+  }, [data, setExpanded]);
 
   if (loading) return <div>{MESSAGES.LOADING}</div>;
 
@@ -54,31 +42,17 @@ export function AverageWagePage() {
             </tr>
           ) : (
             data.map(annualRow => {
-              const isExpanded = !!expandedYears[annualRow.year];
+              const expanded = isExpanded(annualRow.year);
 
               return (
                 <Fragment key={annualRow.year}>
                   {/* Annual Summary Row */}
                   <tr 
-                    onClick={() => toggleYear(annualRow.year)}
-                    style={{ 
-                      cursor: 'pointer',
-                      backgroundColor: 'var(--color-bg-subtle)',
-                      fontWeight: 'var(--weight-heading)',
-                      userSelect: 'none'
-                    }}
-                    className="hover-row"
+                    onClick={() => toggleKey(annualRow.year)}
+                    className="accordion-parent-row"
                   >
                     <td className="text-left">
-                      <span style={{ 
-                        fontSize: 'var(--text-caption)', 
-                        marginRight: '8px',
-                        display: 'inline-block',
-                        transition: 'transform 0.2s ease',
-                        transform: isExpanded ? 'rotate(90deg)' : 'rotate(0deg)'
-                      }}>
-                        ▶
-                      </span>
+                      <AccordionToggleIcon isExpanded={expanded} />
                       {annualRow.yearLabel}
                     </td>
                     <td style={{ textAlign: 'right', fontWeight: 'var(--weight-heading)' }}>
@@ -99,12 +73,9 @@ export function AverageWagePage() {
                   </tr>
 
                   {/* Monthly Detail Rows (Accordion Expansion) */}
-                  {isExpanded && annualRow.monthlyDetails.map(monthDetail => (
-                    <tr key={monthDetail.month}>
-                      <td style={{ textAlign: 'left', paddingLeft: '32px', color: 'var(--color-text-muted)' }}>
-                        <span style={{ color: 'var(--color-border)', marginRight: '6px' }}>└</span>
-                        {monthDetail.monthLabel}
-                      </td>
+                  {expanded && annualRow.monthlyDetails.map(monthDetail => (
+                    <tr key={monthDetail.month} className="accordion-child-row">
+                      <AccordionChildCell label={monthDetail.monthLabel} />
                       <td className="text-right">
                         <CurrencyDisplay value={monthDetail.avgMonthlyWage} />
                       </td>

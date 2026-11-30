@@ -1,10 +1,10 @@
 {
   "summary": {},
   "tableInventory": {
-    "total": 130,
+    "total": 136,
     "baseTablesCount": 72,
-    "viewsCount": 58,
-    "directlyUsedCount": 83,
+    "viewsCount": 64,
+    "directlyUsedCount": 89,
     "unusedOrLegacyViews": [
       {
         "name": "allowance_deduction_details",
@@ -226,7 +226,7 @@
       {
         "name": "service_billing_details",
         "type": "VIEW",
-        "rowCount": 123,
+        "rowCount": 108,
         "isDirectlyUsed": false,
         "isMentioned": false
       },
@@ -522,7 +522,7 @@
       {
         "name": "service_billing_details",
         "type": "VIEW",
-        "rowCount": 123,
+        "rowCount": 108,
         "isDirectlyUsed": false,
         "isMentioned": false
       },
@@ -597,31 +597,31 @@
       "rowCount": 10,
       "sample": [
         {
-          "id": "df1068cf-2618-42a9-b575-7324179dbe8a",
+          "id": "e754bec9-b1a5-4fd0-a9ba-daba4558bf4f",
           "target_period": "2026-06-14T15:00:00.000Z",
           "confirmed_at": "2026-06-15T09:00:00.000Z",
           "confirmed_by": "563bb18c-8d3b-44ca-8fec-1fb32a71c8aa",
           "is_confirmed": true,
-          "created_at": "2026-11-27T02:13:19.489Z",
-          "updated_at": "2026-11-27T02:13:19.489Z"
+          "created_at": "2026-11-27T02:21:07.228Z",
+          "updated_at": "2026-11-27T02:21:07.228Z"
         },
         {
-          "id": "b2ee250c-7abb-4a85-93e3-f0c630528947",
+          "id": "2b860b78-9360-4284-a824-9101f26e015e",
           "target_period": "2026-06-15T15:00:00.000Z",
           "confirmed_at": "2026-06-16T09:00:00.000Z",
           "confirmed_by": "563bb18c-8d3b-44ca-8fec-1fb32a71c8aa",
           "is_confirmed": true,
-          "created_at": "2026-11-27T02:13:19.489Z",
-          "updated_at": "2026-11-27T02:13:19.489Z"
+          "created_at": "2026-11-27T02:21:07.228Z",
+          "updated_at": "2026-11-27T02:21:07.228Z"
         },
         {
-          "id": "0cbbd11c-5cfc-432a-b7b3-a9e4f36cc4fe",
+          "id": "1152d787-b475-4c96-82a7-86020ccbfbf8",
           "target_period": "2026-06-16T15:00:00.000Z",
           "confirmed_at": "2026-06-17T09:00:00.000Z",
           "confirmed_by": "563bb18c-8d3b-44ca-8fec-1fb32a71c8aa",
           "is_confirmed": true,
-          "created_at": "2026-11-27T02:13:19.489Z",
-          "updated_at": "2026-11-27T02:13:19.489Z"
+          "created_at": "2026-11-27T02:21:07.228Z",
+          "updated_at": "2026-11-27T02:21:07.228Z"
         }
       ]
     },
@@ -638,8 +638,8 @@
           "is_financial_confirmed": true,
           "financial_confirmed_at": "2026-01-31T10:00:00.000Z",
           "financial_confirmed_by": "563bb18c-8d3b-44ca-8fec-1fb32a71c8aa",
-          "created_at": "2026-11-27T02:13:19.489Z",
-          "updated_at": "2026-11-27T02:13:19.489Z"
+          "created_at": "2026-11-27T02:21:07.228Z",
+          "updated_at": "2026-11-27T02:21:07.228Z"
         },
         {
           "id": "c1111111-2222-0601-a111-111111111111",
@@ -651,8 +651,8 @@
           "is_financial_confirmed": true,
           "financial_confirmed_at": "2026-06-30T10:00:00.000Z",
           "financial_confirmed_by": "563bb18c-8d3b-44ca-8fec-1fb32a71c8aa",
-          "created_at": "2026-11-27T02:13:19.489Z",
-          "updated_at": "2026-11-27T02:13:19.489Z"
+          "created_at": "2026-11-27T02:21:07.228Z",
+          "updated_at": "2026-11-27T02:21:07.228Z"
         },
         {
           "id": "c1111111-2222-1001-a111-111111111111",
@@ -664,8 +664,8 @@
           "is_financial_confirmed": false,
           "financial_confirmed_at": null,
           "financial_confirmed_by": null,
-          "created_at": "2026-11-27T02:13:19.489Z",
-          "updated_at": "2026-11-27T02:13:19.489Z"
+          "created_at": "2026-11-27T02:21:07.228Z",
+          "updated_at": "2026-11-27T02:21:07.228Z"
         }
       ]
     },
@@ -689,8 +689,8 @@
           "managed_copayment_amount": "0.00",
           "deduction_total": "200.00",
           "payment": "15800.00",
-          "created_at": "2026-11-27T02:13:19.489Z",
-          "updated_at": "2026-11-27T02:13:19.489Z",
+          "created_at": "2026-11-27T02:21:07.228Z",
+          "updated_at": "2026-11-27T02:21:07.228Z",
           "service_fee_deduction": "0.00",
           "actual_expense_deduction": "200.00",
           "payment_date": "2026-02-09T15:00:00.000Z"
@@ -712,8 +712,8 @@
           "managed_copayment_amount": "0.00",
           "deduction_total": "9500.00",
           "payment": "18500.00",
-          "created_at": "2026-11-27T02:13:19.489Z",
-          "updated_at": "2026-11-27T02:13:19.489Z",
+          "created_at": "2026-11-27T02:21:07.228Z",
+          "updated_at": "2026-11-27T02:21:07.228Z",
           "service_fee_deduction": "9300.00",
           "actual_expense_deduction": "200.00",
           "payment_date": "2026-02-09T15:00:00.000Z"
@@ -735,8 +735,8 @@
           "managed_copayment_amount": "0.00",
           "deduction_total": "200.00",
           "payment": "16500.00",
-          "created_at": "2026-11-27T02:13:19.489Z",
-          "updated_at": "2026-11-27T02:13:19.489Z",
+          "created_at": "2026-11-27T02:21:07.228Z",
+          "updated_at": "2026-11-27T02:21:07.228Z",
           "service_fee_deduction": "0.00",
           "actual_expense_deduction": "200.00",
           "payment_date": "2026-07-09T15:00:00.000Z"
@@ -751,8 +751,8 @@
           "summary_id": "a0000001-2222-42ea-800b-5e476066c581",
           "task_id": "e2d4d8c2-3f1a-4d9c-a123-1b94d1f0e21a",
           "allocation_amount": "8000.00",
-          "created_at": "2026-11-27T02:13:19.489Z",
-          "updated_at": "2026-11-27T02:13:19.489Z",
+          "created_at": "2026-11-27T02:21:07.228Z",
+          "updated_at": "2026-11-27T02:21:07.228Z",
           "target_period": "2026-02-09T15:00:00.000Z"
         },
         {
@@ -760,8 +760,8 @@
           "summary_id": "a0000001-2222-42ea-800b-5e476066c582",
           "task_id": "1b8d2b7a-9a6c-4f5c-8b1a-2e3d4f5a6b7c",
           "allocation_amount": "10000.00",
-          "created_at": "2026-11-27T02:13:19.489Z",
-          "updated_at": "2026-11-27T02:13:19.489Z",
+          "created_at": "2026-11-27T02:21:07.228Z",
+          "updated_at": "2026-11-27T02:21:07.228Z",
           "target_period": "2026-02-09T15:00:00.000Z"
         },
         {
@@ -769,8 +769,8 @@
           "summary_id": "a0000001-3333-42ea-800b-5e476066c581",
           "task_id": "33333333-1111-0000-0000-000000000003",
           "allocation_amount": "7000.00",
-          "created_at": "2026-11-27T02:13:19.489Z",
-          "updated_at": "2026-11-27T02:13:19.489Z",
+          "created_at": "2026-11-27T02:21:07.228Z",
+          "updated_at": "2026-11-27T02:21:07.228Z",
           "target_period": "2026-02-14T15:00:00.000Z"
         }
       ]
@@ -787,8 +787,8 @@
           "unit_price": "3000.00",
           "quantity": "1.00",
           "amount": "3000.00",
-          "created_at": "2026-11-27T02:13:19.489Z",
-          "updated_at": "2026-11-27T02:13:19.489Z"
+          "created_at": "2026-11-27T02:21:07.228Z",
+          "updated_at": "2026-11-27T02:21:07.228Z"
         },
         {
           "id": "d2222222-2222-0102-a111-111111111111",
@@ -799,8 +799,8 @@
           "unit_price": "3000.00",
           "quantity": "1.00",
           "amount": "3000.00",
-          "created_at": "2026-11-27T02:13:19.489Z",
-          "updated_at": "2026-11-27T02:13:19.489Z"
+          "created_at": "2026-11-27T02:21:07.228Z",
+          "updated_at": "2026-11-27T02:21:07.228Z"
         },
         {
           "id": "d2222222-2222-0601-a111-111111111111",
@@ -811,8 +811,8 @@
           "unit_price": "3000.00",
           "quantity": "1.00",
           "amount": "3000.00",
-          "created_at": "2026-11-27T02:13:19.489Z",
-          "updated_at": "2026-11-27T02:13:19.489Z"
+          "created_at": "2026-11-27T02:21:07.228Z",
+          "updated_at": "2026-11-27T02:21:07.228Z"
         }
       ]
     },
@@ -838,8 +838,8 @@
           "actual_expense_amount": "200.00",
           "total_member_billed_amount": "200.00",
           "status": "confirmed",
-          "created_at": "2026-11-27T02:13:19.489Z",
-          "updated_at": "2026-11-27T02:13:19.489Z"
+          "created_at": "2026-11-27T02:21:07.228Z",
+          "updated_at": "2026-11-27T02:21:07.228Z"
         },
         {
           "id": "b0000001-2222-42ea-800b-5e476066c582",
@@ -860,8 +860,8 @@
           "actual_expense_amount": "200.00",
           "total_member_billed_amount": "9500.00",
           "status": "confirmed",
-          "created_at": "2026-11-27T02:13:19.489Z",
-          "updated_at": "2026-11-27T02:13:19.489Z"
+          "created_at": "2026-11-27T02:21:07.228Z",
+          "updated_at": "2026-11-27T02:21:07.228Z"
         },
         {
           "id": "b0000006-2222-42ea-800b-5e476066c581",
@@ -882,17 +882,17 @@
           "actual_expense_amount": "200.00",
           "total_member_billed_amount": "200.00",
           "status": "confirmed",
-          "created_at": "2026-11-27T02:13:19.489Z",
-          "updated_at": "2026-11-27T02:13:19.489Z"
+          "created_at": "2026-11-27T02:21:07.228Z",
+          "updated_at": "2026-11-27T02:21:07.228Z"
         }
       ]
     },
     "service_billing_snapshot_details": {
-      "rowCount": 123,
+      "rowCount": 108,
       "sample": [
         {
-          "id": "fd3aea19-aa56-4293-be55-3f03dd0d81c9",
-          "summary_id": "b0000011-2222-42ea-800b-5e476066c581",
+          "id": "ccdf4213-0bc1-45e0-82be-42db5d772cfe",
+          "summary_id": "b0000001-2222-42ea-800b-5e476066c581",
           "reward_item_id": null,
           "service_code": "111111",
           "item_name": "就労継続支援Ｂ型サービス費(7.5:1)",
@@ -900,11 +900,11 @@
           "unit_value": "584.00",
           "count": "15.00",
           "total_item_units": "8760.00",
-          "created_at": "2026-11-27T02:04:39.410Z"
+          "created_at": "2026-11-27T02:21:07.228Z"
         },
         {
-          "id": "e5fcc432-c3c1-46d5-9800-4942200862c1",
-          "summary_id": "b0000011-2222-42ea-800b-5e476066c582",
+          "id": "8b3c8cf9-1f8f-4724-a14e-6574f87ecb95",
+          "summary_id": "b0000001-2222-42ea-800b-5e476066c582",
           "reward_item_id": null,
           "service_code": "111111",
           "item_name": "就労継続支援Ｂ型サービス費(7.5:1)",
@@ -912,19 +912,19 @@
           "unit_value": "584.00",
           "count": "15.00",
           "total_item_units": "8760.00",
-          "created_at": "2026-11-27T02:04:39.410Z"
+          "created_at": "2026-11-27T02:21:07.228Z"
         },
         {
-          "id": "92545bbb-47cd-44b1-946c-85200d9fa486",
-          "summary_id": "b0000011-3333-42ea-800b-5e476066c581",
+          "id": "fc2c300c-35bc-49ea-b881-b8ca92d3ff35",
+          "summary_id": "b0000006-2222-42ea-800b-5e476066c581",
           "reward_item_id": null,
           "service_code": "111111",
           "item_name": "就労継続支援Ｂ型サービス費(7.5:1)",
           "item_category": "base_reward",
           "unit_value": "584.00",
-          "count": "15.00",
-          "total_item_units": "8760.00",
-          "created_at": "2026-11-27T02:04:39.410Z"
+          "count": "16.00",
+          "total_item_units": "9344.00",
+          "created_at": "2026-11-27T02:21:07.228Z"
         }
       ]
     },
@@ -959,8 +959,8 @@
           "confirmed_by": null,
           "confirmed_at": null,
           "remarks": null,
-          "created_at": "2026-11-27T02:13:19.489Z",
-          "updated_at": "2026-11-27T02:13:19.489Z"
+          "created_at": "2026-11-27T02:21:07.228Z",
+          "updated_at": "2026-11-27T02:21:07.228Z"
         },
         {
           "id": "77777777-0000-0000-0000-000000000005",
@@ -990,8 +990,8 @@
           "confirmed_by": null,
           "confirmed_at": null,
           "remarks": null,
-          "created_at": "2026-11-27T02:13:19.489Z",
-          "updated_at": "2026-11-27T02:13:19.489Z"
+          "created_at": "2026-11-27T02:21:07.228Z",
+          "updated_at": "2026-11-27T02:21:07.228Z"
         },
         {
           "id": "77777777-0000-0000-0000-000000000006",
@@ -1021,8 +1021,8 @@
           "confirmed_by": null,
           "confirmed_at": null,
           "remarks": null,
-          "created_at": "2026-11-27T02:13:19.489Z",
-          "updated_at": "2026-11-27T02:13:19.489Z"
+          "created_at": "2026-11-27T02:21:07.228Z",
+          "updated_at": "2026-11-27T02:21:07.228Z"
         }
       ]
     },
@@ -1042,8 +1042,8 @@
           "subject": "就労支援事業収益",
           "amount": "520000.00",
           "remarks": "ネットワーク構築受託売上(1月)",
-          "created_at": "2026-11-27T02:13:19.489Z",
-          "updated_at": "2026-11-27T02:13:19.489Z"
+          "created_at": "2026-11-27T02:21:07.228Z",
+          "updated_at": "2026-11-27T02:21:07.228Z"
         },
         {
           "id": "f1111111-2222-0105-a111-111111111111",
@@ -1058,8 +1058,8 @@
           "subject": "就労支援事業収益",
           "amount": "310000.00",
           "remarks": "パン販売売上(1月)",
-          "created_at": "2026-11-27T02:13:19.489Z",
-          "updated_at": "2026-11-27T02:13:19.489Z"
+          "created_at": "2026-11-27T02:21:07.228Z",
+          "updated_at": "2026-11-27T02:21:07.228Z"
         },
         {
           "id": "f1111111-2222-0110-a111-111111111111",
@@ -1074,8 +1074,8 @@
           "subject": "材料費",
           "amount": "48000.00",
           "remarks": "ネットワーク資材費",
-          "created_at": "2026-11-27T02:13:19.489Z",
-          "updated_at": "2026-11-27T02:13:19.489Z"
+          "created_at": "2026-11-27T02:21:07.228Z",
+          "updated_at": "2026-11-27T02:21:07.228Z"
         }
       ]
     }
@@ -1168,22 +1168,6 @@
         "column": "remarks",
         "type": "text",
         "totalRows": 384,
-        "nonNullCount": 0,
-        "issue": "ALL_NULL"
-      },
-      {
-        "table": "member_basic_schedules",
-        "column": "service_hours",
-        "type": "numeric",
-        "totalRows": 42,
-        "nonNullCount": 0,
-        "issue": "ALL_NULL"
-      },
-      {
-        "table": "member_exception_schedules",
-        "column": "service_hours",
-        "type": "numeric",
-        "totalRows": 4,
         "nonNullCount": 0,
         "issue": "ALL_NULL"
       },
@@ -1448,22 +1432,6 @@
         "column": "remarks",
         "type": "text",
         "totalRows": 219,
-        "nonNullCount": 0,
-        "issue": "ALL_NULL"
-      },
-      {
-        "table": "staff_basic_schedules",
-        "column": "scheduled_hours",
-        "type": "numeric",
-        "totalRows": 35,
-        "nonNullCount": 0,
-        "issue": "ALL_NULL"
-      },
-      {
-        "table": "staff_exception_schedules",
-        "column": "scheduled_hours",
-        "type": "numeric",
-        "totalRows": 3,
         "nonNullCount": 0,
         "issue": "ALL_NULL"
       },

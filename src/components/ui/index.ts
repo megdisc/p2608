@@ -24,3 +24,4 @@ export * from './SortIcon';
 export * from './MultiRowHeader';
 export * from './Tabs';
 export * from './SummaryPopup';
+export * from './AccordionTable';

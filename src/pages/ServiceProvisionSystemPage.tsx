@@ -1,5 +1,5 @@
-import { useState, useEffect, Fragment } from 'react';
-import { NumberDisplay } from '../components/ui';
+import { useEffect, Fragment } from 'react';
+import { NumberDisplay, useAccordionTable, AccordionToggleIcon, AccordionChildCell } from '../components/ui';
 import { useServiceProvisionSystem } from '../hooks';
 import { MESSAGES, TABLE_COLUMNS } from '../constants';
 import { useOffice } from '../contexts';
@@ -7,7 +7,7 @@ import { useOffice } from '../contexts';
 export function ServiceProvisionSystemPage() {
   const { selectedOfficeId } = useOffice();
   const { data, loading, fetchSummary } = useServiceProvisionSystem(selectedOfficeId);
-  const [expandedYears, setExpandedYears] = useState<Record<string, boolean>>({});
+  const { isExpanded, toggleKey, setExpanded } = useAccordionTable();
 
   useEffect(() => {
     fetchSummary();
@@ -16,21 +16,9 @@ export function ServiceProvisionSystemPage() {
   // 最新年度を初期状態で展開
   useEffect(() => {
     if (data.length > 0) {
-      setExpandedYears(prev => {
-        if (Object.keys(prev).length === 0) {
-          return { [data[0].year]: true };
-        }
-        return prev;
-      });
+      setExpanded(data[0].year, true);
     }
-  }, [data]);
-
-  const toggleYear = (year: string) => {
-    setExpandedYears(prev => ({
-      ...prev,
-      [year]: !prev[year],
-    }));
-  };
+  }, [data, setExpanded]);
 
   if (loading) return <div>{MESSAGES.LOADING}</div>;
 
@@ -57,33 +45,17 @@ export function ServiceProvisionSystemPage() {
             </tr>
           ) : (
             data.map(annualRow => {
-              const isExpanded = !!expandedYears[annualRow.year];
+              const expanded = isExpanded(annualRow.year);
 
               return (
                 <Fragment key={annualRow.year}>
                   {/* 年度集計行 */}
                   <tr
-                    onClick={() => toggleYear(annualRow.year)}
-                    style={{
-                      cursor: 'pointer',
-                      backgroundColor: 'var(--color-bg-subtle)',
-                      fontWeight: 'var(--weight-heading)',
-                      userSelect: 'none',
-                    }}
-                    className="hover-row"
+                    onClick={() => toggleKey(annualRow.year)}
+                    className="accordion-parent-row"
                   >
                     <td className="text-left">
-                      <span
-                        style={{
-                          fontSize: 'var(--text-caption)',
-                          marginRight: '8px',
-                          display: 'inline-block',
-                          transition: 'transform 0.2s ease',
-                          transform: isExpanded ? 'rotate(90deg)' : 'rotate(0deg)',
-                        }}
-                      >
-                        ▶
-                      </span>
+                      <AccordionToggleIcon isExpanded={expanded} />
                       {annualRow.yearLabel}
                     </td>
                     <td className="text-right">
@@ -109,13 +81,10 @@ export function ServiceProvisionSystemPage() {
                   </tr>
 
                   {/* 各月明細行 */}
-                  {isExpanded &&
+                  {expanded &&
                     annualRow.monthlyDetails.map(monthRow => (
-                      <tr key={monthRow.month}>
-                        <td style={{ textAlign: 'left', paddingLeft: '32px', color: 'var(--color-text-muted)' }}>
-                          <span style={{ color: 'var(--color-border)', marginRight: '6px' }}>└</span>
-                          {monthRow.monthLabel}
-                        </td>
+                      <tr key={monthRow.month} className="accordion-child-row">
+                        <AccordionChildCell label={monthRow.monthLabel} />
                         <td className="text-right">
                           <NumberDisplay value={monthRow.operatingDays} />
                         </td>

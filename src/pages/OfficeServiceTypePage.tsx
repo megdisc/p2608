@@ -13,7 +13,8 @@ import type {
 } from '../types';
 
 export type OfficeServiceTypeRow = {
-  id: string; // UUID of office_service_type_settings
+  id: string; // UUID of office_service_type_setting_details
+  summary_id?: string; // UUID of office_service_type_setting_summaries
   office_id: string;
   service_type_id: string;
   office_number: string;
@@ -53,43 +54,56 @@ export function OfficeServiceTypePage() {
   const fetchData = useCallback(async () => {
     try {
       setLoading(true);
-      const [officeRes, serviceTypeRes, settingsRes] = await Promise.all([
+      const [officeRes, serviceTypeRes, summaryRes, detailRes] = await Promise.all([
         supabase.from('offices').select('*').eq('is_deleted', false).order('code', { ascending: true }),
         supabase.from('service_types').select('*').order('code', { ascending: true }),
-        supabase.from('office_service_type_settings').select('*').eq('is_deleted', false),
+        supabase.from('office_service_type_setting_summaries').select('*'),
+        supabase.from('office_service_type_setting_details').select('*').eq('is_deleted', false),
       ]);
 
       if (officeRes.error) throw officeRes.error;
       if (serviceTypeRes.error) throw serviceTypeRes.error;
-      if (settingsRes.error) throw settingsRes.error;
+      if (summaryRes.error) throw summaryRes.error;
+      if (detailRes.error) throw detailRes.error;
 
       const activeOffices: OfficeTableItem[] = officeRes.data || [];
       const activeSTs: ServiceTypeTableItem[] = serviceTypeRes.data || [];
-      const settings: any[] = settingsRes.data || [];
+      const summaries: any[] = summaryRes.data || [];
+      const details: any[] = detailRes.data || [];
 
       setServiceTypes(activeSTs);
 
+      const summaryMap = new Map<string, any>(summaries.map(s => [s.id, s]));
+
       const rows: OfficeWithServiceTypes[] = activeOffices.map(office => {
-        const officeSettings = settings.filter(s => s.office_id === office.id);
-        const formattedSettings: OfficeServiceTypeRow[] = officeSettings.map(s => {
+        const officeSummaries = summaries.filter(s => s.office_id === office.id);
+        const officeSummaryIds = new Set(officeSummaries.map(s => s.id));
+        const officeDetails = details.filter(d => officeSummaryIds.has(d.summary_id));
+
+        const formattedSettings: OfficeServiceTypeRow[] = officeDetails.map(d => {
+          const s = summaryMap.get(d.summary_id);
           return {
-            id: s.id || generateId(),
+            id: d.id,
+            summary_id: d.summary_id,
             office_id: office.id,
-            service_type_id: s.service_type_id,
-            office_number: s.office_number || '',
-            capacity: s.capacity ?? 20,
-            valid_from: (s as any).valid_from || '2024-07-01',
-            valid_to: (s as any).valid_to || '',
+            service_type_id: d.service_type_id,
+            office_number: d.office_number || '',
+            capacity: d.capacity ?? 20,
+            valid_from: s?.valid_from || '2024-07-01',
+            valid_to: s?.valid_to || null,
           };
         });
         formattedSettings.sort((a, b) => (b.valid_from || '').localeCompare(a.valid_from || ''));
+
+        const firstStId = formattedSettings[0]?.service_type_id;
+        const firstSt = activeSTs.find(s => s.id === firstStId);
 
         return {
           id: office.id,
           code: office.code || '',
           name: office.name,
           short_name: office.short_name || '',
-          service_type_name: '就労継続支援B型',
+          service_type_name: firstSt ? firstSt.name : '就労継続支援B型',
           serviceTypes: formattedSettings,
         };
       });
@@ -200,6 +214,7 @@ export function OfficeServiceTypePage() {
         header: TABLE_COLUMNS.SERVICE_TYPE_VALID_TO,
         sortable: false,
         rowType: 'sub',
+        editable: true,
         inputType: 'date',
         style: { minWidth: '130px' },
       },
@@ -208,6 +223,7 @@ export function OfficeServiceTypePage() {
         header: TABLE_COLUMNS.OFFICE_NUMBER,
         sortable: false,
         rowType: 'sub',
+        editable: true,
         inputType: 'text',
         placeholder: '10桁番号',
         style: { minWidth: '130px' },
@@ -217,6 +233,7 @@ export function OfficeServiceTypePage() {
         header: TABLE_COLUMNS.CAPACITY,
         sortable: false,
         rowType: 'sub',
+        editable: true,
         inputType: 'number',
         className: 'quantity',
         style: { width: '80px', textAlign: 'right' },
@@ -224,54 +241,99 @@ export function OfficeServiceTypePage() {
     ];
   }, [serviceTypes]);
 
-  const handleBatchSave = async (drafts: OfficeWithServiceTypes[], deletedIds: string[]) => {
+  const handleBatchSave = async (drafts: OfficeWithServiceTypes[], deletedIds: string[] = []) => {
     try {
-      // 1. 論理削除: チェックされた設定レコードの deleted_at を現在時刻に更新
+      const deletedSet = new Set(deletedIds);
+
+      // 1. 削除処理
       if (deletedIds.length > 0) {
-        const nowIso = new Date().toISOString();
-        const { error: delErr } = await supabase
-          .from('office_service_type_settings')
-          .update({ deleted_at: nowIso })
+        // 削除対象の detail から紐づく summary_id を取得
+        const { data: detailsToDelete, error: selDelErr } = await supabase
+          .from('office_service_type_setting_details')
+          .select('id, summary_id')
           .in('id', deletedIds);
-        if (delErr) throw delErr;
+        if (selDelErr) throw selDelErr;
+
+        const summaryIdsToCheck = Array.from(new Set((detailsToDelete || []).map(d => d.summary_id)));
+
+        // detail レコードの削除
+        const { error: delDetailErr } = await supabase
+          .from('office_service_type_setting_details')
+          .delete()
+          .in('id', deletedIds);
+        if (delDetailErr) throw delDetailErr;
+
+        // 紐づく detail が他に存在しない孤立した summary を削除
+        if (summaryIdsToCheck.length > 0) {
+          const { data: remainingDetails, error: remErr } = await supabase
+            .from('office_service_type_setting_details')
+            .select('summary_id')
+            .in('summary_id', summaryIdsToCheck);
+          if (remErr) throw remErr;
+
+          const remainingSummaryIds = new Set((remainingDetails || []).map(d => d.summary_id));
+          const summariesToDelete = summaryIdsToCheck.filter(sId => !remainingSummaryIds.has(sId));
+          if (summariesToDelete.length > 0) {
+            const { error: delSumErr } = await supabase
+              .from('office_service_type_setting_summaries')
+              .delete()
+              .in('id', summariesToDelete);
+            if (delSumErr) throw delSumErr;
+          }
+        }
       }
 
-      // 2. 有効なサブ行（支援種別割当データ）を収集して一括保存（upsert）
-      const activeSubItems: {
-        id: string;
-        office_id: string;
-        service_type_id: string;
-        office_number: string | null;
-        capacity: number;
-        valid_from: string | null;
-        valid_to: string | null;
-        deleted_at: null;
-        updated_at: string;
-      }[] = [];
+      // 2. 有効なサブ行の保存処理
+      for (const office of drafts) {
+        const subItems = (office.serviceTypes || []).filter(st => !deletedSet.has(st.id));
+        if (subItems.length === 0) continue;
 
-      drafts.forEach(office => {
-        (office.serviceTypes || []).forEach(st => {
-          if (!deletedIds.includes(st.id) && st.service_type_id) {
-            activeSubItems.push({
-              id: st.id,
+        // 共通履歴期間ロジックで適用期間の終了日を連動計算
+        const computedSubItems = recomputeHistoryPeriods(subItems, {
+          fromKey: 'valid_from',
+          toKey: 'valid_to',
+          deletedIds,
+        });
+
+        for (const st of computedSubItems) {
+          if (!st.valid_from) {
+            throw new Error(`${office.name}の適用開始日を入力してください`);
+          }
+
+          // summary_id の決定
+          let summaryId = st.summary_id;
+          if (!summaryId) {
+            summaryId = generateId();
+          }
+
+          // 2a. 概要テーブル (office_service_type_setting_summaries) の upsert
+          const { error: summaryErr } = await supabase
+            .from('office_service_type_setting_summaries')
+            .upsert({
+              id: summaryId,
               office_id: office.id,
-              service_type_id: st.service_type_id,
-              office_number: st.office_number ? String(st.office_number).trim() : null,
-              capacity: Number(st.capacity) || 0,
-              valid_from: st.valid_from || '2024-07-01',
+              valid_from: st.valid_from,
               valid_to: st.valid_to || null,
+              updated_at: new Date().toISOString(),
+            });
+          if (summaryErr) throw summaryErr;
+
+          // 2b. 詳細テーブル (office_service_type_setting_details) の upsert
+          const detailId = st.id || generateId();
+          const { error: detailErr } = await supabase
+            .from('office_service_type_setting_details')
+            .upsert({
+              id: detailId,
+              summary_id: summaryId,
+              service_type_id: st.service_type_id,
+              capacity: Number(st.capacity) || 0,
+              office_number: st.office_number ? String(st.office_number).trim() : null,
+              is_deleted: false,
               deleted_at: null,
               updated_at: new Date().toISOString(),
             });
-          }
-        });
-      });
-
-      if (activeSubItems.length > 0) {
-        const { error: upsertErr } = await supabase
-          .from('office_service_type_settings')
-          .upsert(activeSubItems);
-        if (upsertErr) throw upsertErr;
+          if (detailErr) throw detailErr;
+        }
       }
 
       showAlert(MESSAGES.SAVE_SUCCESS, 'success');

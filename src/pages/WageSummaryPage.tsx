@@ -1,10 +1,57 @@
-import React, { useEffect, useMemo } from 'react';
-import { Select, Pagination, MultiRowHeader, Button, CurrencyDisplay, type HeaderCell } from '../components/ui';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Select, Pagination, MultiRowHeader, Button, CurrencyDisplay, Tooltip, Input, type HeaderCell } from '../components/ui';
 import { MESSAGES, TABLE_COLUMNS, WORDS_PROJECT, BUTTON_LABELS, BADGE_LABELS } from '../constants';
 
 import { getCurrentJSTMonth, formatClosingMonthOption } from '../utils';
 import { useAlert, useOffice } from '../contexts';
 import { useWageSummary } from '../hooks';
+
+function ServiceFeeAmountInput({
+  value,
+  onChange,
+}: {
+  value: number;
+  onChange: (rawValue: string) => void;
+}) {
+  const [isFocused, setIsFocused] = useState(false);
+  const [draft, setDraft] = useState(String(value));
+
+  const handleFocus = () => {
+    setDraft(String(value));
+    setIsFocused(true);
+  };
+
+  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const next = e.target.value;
+    setDraft(next);
+    if (next.trim() !== '') {
+      onChange(next);
+    }
+  };
+
+  const handleBlur = () => {
+    setIsFocused(false);
+    if (draft.trim() === '') {
+      onChange('');
+    }
+  };
+
+  return (
+    <Input
+      type={isFocused ? 'number' : 'text'}
+      min={0}
+      step={1}
+      value={isFocused ? draft : `¥${Number(value).toLocaleString()}`}
+      onFocus={handleFocus}
+      onChange={handleChange}
+      onBlur={handleBlur}
+      style={{
+        textAlign: 'right',
+        fontVariantNumeric: 'tabular-nums',
+      }}
+    />
+  );
+}
 
 export function WageSummaryPage() {
   const { selectedOfficeId } = useOffice();
@@ -17,6 +64,7 @@ export function WageSummaryPage() {
     sortConfig,
     handleSort,
     fetchWageSummary,
+    updateManualServiceFee,
     confirmWageSummary,
     cancelWageSummary,
     totalPages,
@@ -115,6 +163,8 @@ export function WageSummaryPage() {
                   isBold?: boolean;
                   isHighlight?: boolean;
                   isTotalRow?: boolean;
+                  isServiceFeeRow?: boolean;
+                  autoTooltipText?: string;
                 };
 
                 const items: DetailItem[] = [];
@@ -227,7 +277,8 @@ export function WageSummaryPage() {
                   isTotalRow: true
                 });
 
-                // 8. サービス利用料行（最優先表示）
+                // 8. サービス利用料行（最優先表示・未確定時は手動入力可・ホバーで自動算定値をチップ表示）
+                const autoServiceFeeText = `自動算定値: ¥${(row.autoServiceFeeCopayment ?? 0).toLocaleString()}${row.autoServiceFeeRemarks ? `（${row.autoServiceFeeRemarks}）` : ''}`;
                 items.push({
                   categoryGroup: WORDS_PROJECT.CATEGORY_DEDUCTION_B,
                   categoryLabel: '',
@@ -235,7 +286,9 @@ export function WageSummaryPage() {
                   content: '',
                   amount: row.serviceFeeCopayment ?? 0,
                   remarks: row.serviceFeeRemarks || (row.serviceFeeCopayment > 0 ? '上限月額管理適用' : '負担上限月額: ¥0（自己負担なし）'),
-                  isBold: false
+                  isBold: false,
+                  isServiceFeeRow: true,
+                  autoTooltipText: autoServiceFeeText,
                 });
 
                 // 9. 実費控除合計行（統括科目）
@@ -344,15 +397,37 @@ export function WageSummaryPage() {
                           <td>
                             {item.content || ''}
                           </td>
-                          <td
-                            style={{
-                              textAlign: 'right',
-                              fontWeight: item.isBold ? 'var(--weight-heading)' : 'normal',
-                              color: item.isHighlight ? 'var(--color-primary)' : undefined
-                            }}
-                          >
-                            <CurrencyDisplay value={item.amount ?? 0} />
-                          </td>
+                          {item.isServiceFeeRow ? (
+                            <Tooltip
+                              as="td"
+                              text={item.autoTooltipText || ''}
+                              className={!isWageSummaryConfirmed ? 'bg-input-highlight' : undefined}
+                              style={{
+                                textAlign: 'right',
+                                fontWeight: item.isBold ? 'var(--weight-heading)' : 'normal',
+                                color: item.isHighlight ? 'var(--color-primary)' : undefined
+                              }}
+                            >
+                              {!isWageSummaryConfirmed ? (
+                                <ServiceFeeAmountInput
+                                  value={item.amount ?? 0}
+                                  onChange={(val) => updateManualServiceFee(row.id, val)}
+                                />
+                              ) : (
+                                <CurrencyDisplay value={item.amount ?? 0} />
+                              )}
+                            </Tooltip>
+                          ) : (
+                            <td
+                              style={{
+                                textAlign: 'right',
+                                fontWeight: item.isBold ? 'var(--weight-heading)' : 'normal',
+                                color: item.isHighlight ? 'var(--color-primary)' : undefined
+                              }}
+                            >
+                              <CurrencyDisplay value={item.amount ?? 0} />
+                            </td>
+                          )}
                           <td>
                             {item.remarks || ''}
                           </td>

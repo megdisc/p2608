@@ -15,7 +15,10 @@ export type WageRow = {
   allowanceItems: { name: string; amount: number; remarks?: string }[];
   allowanceTotal: number;
   wageTotal: number;
+  autoServiceFeeCopayment: number;
+  manualServiceFeeCopayment: number | null;
   serviceFeeCopayment: number;
+  autoServiceFeeRemarks?: string;
   serviceFeeRemarks?: string;
   actualExpenseTotal: number;
   deductionItems: { name: string; amount: number; remarks?: string }[];
@@ -746,31 +749,39 @@ export function useWageSummary() {
           ? Number(cert.copayment_limit_amount)
           : 0;
 
-        let copaymentAmount = 0;
-        let serviceFeeRemarks = '';
+        let autoCopaymentAmount: number;
+        let autoServiceFeeRemarks: string;
 
         const serviceBilling = serviceBillingMap.get(member.id);
         if (serviceBilling && serviceBilling.final_copayment_amount !== undefined && serviceBilling.final_copayment_amount !== null) {
-          copaymentAmount = Number(serviceBilling.final_copayment_amount);
-          if (copaymentLimit > 0 && copaymentAmount >= copaymentLimit) {
-            serviceFeeRemarks = `負担上限月額適用（上限¥${copaymentLimit.toLocaleString()}）`;
+          // 自動算定値はサービス費スナップショットの算定額（上限適用後）を優先参照
+          const billingAutoCalc =
+            serviceBilling.calculated_copayment_amount !== undefined && serviceBilling.calculated_copayment_amount !== null
+              ? Math.min(Number(serviceBilling.calculated_copayment_amount), copaymentLimit)
+              : Number(serviceBilling.final_copayment_amount);
+          autoCopaymentAmount =
+            serviceBilling.calculated_copayment_amount !== undefined && serviceBilling.calculated_copayment_amount !== null && Number(serviceBilling.calculated_copayment_amount) > 0
+              ? billingAutoCalc
+              : Number(serviceBilling.final_copayment_amount);
+          if (copaymentLimit > 0 && autoCopaymentAmount >= copaymentLimit) {
+            autoServiceFeeRemarks = `負担上限月額適用（上限¥${copaymentLimit.toLocaleString()}）`;
           } else if (copaymentLimit === 0) {
-            serviceFeeRemarks = '負担上限月額: ¥0（自己負担なし）';
+            autoServiceFeeRemarks = '負担上限月額: ¥0（自己負担なし）';
           } else {
-            serviceFeeRemarks = `利用${effectiveAttendanceDays}日（実提供${effectiveServiceHours.toFixed(1)}h）・1割負担`;
+            autoServiceFeeRemarks = `利用${effectiveAttendanceDays}日（実提供${effectiveServiceHours.toFixed(1)}h）・1割負担`;
           }
         } else if (wageConfirmed && dbRecord && dbRecord.service_fee_copayment !== undefined && dbRecord.service_fee_copayment !== null && Number(dbRecord.service_fee_copayment) > 0) {
-          copaymentAmount = Number(dbRecord.service_fee_copayment);
-          if (copaymentLimit > 0 && copaymentAmount >= copaymentLimit) {
-            serviceFeeRemarks = `負担上限月額適用（上限¥${copaymentLimit.toLocaleString()}）`;
+          autoCopaymentAmount = Number(dbRecord.service_fee_copayment);
+          if (copaymentLimit > 0 && autoCopaymentAmount >= copaymentLimit) {
+            autoServiceFeeRemarks = `負担上限月額適用（上限¥${copaymentLimit.toLocaleString()}）`;
           } else {
-            serviceFeeRemarks = `利用${effectiveAttendanceDays}日（実提供${effectiveServiceHours.toFixed(1)}h）・1割負担`;
+            autoServiceFeeRemarks = `利用${effectiveAttendanceDays}日（実提供${effectiveServiceHours.toFixed(1)}h）・1割負担`;
           }
         } else {
           // Calculate dynamically based on attendance and recipient certificate
           if (copaymentLimit === 0) {
-            copaymentAmount = 0;
-            serviceFeeRemarks = '負担上限月額: ¥0（自己負担なし）';
+            autoCopaymentAmount = 0;
+            autoServiceFeeRemarks = '負担上限月額: ¥0（自己負担なし）';
           } else if (effectiveAttendanceDays > 0) {
             // 就労継続支援B型 人員配置基準（職員actual_work_hoursに基づく常勤換算判定）
             const staffFte = totalStaffActualWorkHours > 0 ? totalStaffActualWorkHours / 160 : 1.0;
@@ -778,17 +789,35 @@ export function useWageSummary() {
             const baseDailyUnits = staffFte >= 1.0 ? 584 : 550;
             const unitPrice = 10.0;
             const calculatedStandardCopayment = Math.floor(effectiveAttendanceDays * baseDailyUnits * unitPrice * 0.1);
-            copaymentAmount = Math.min(calculatedStandardCopayment, copaymentLimit);
-            if (copaymentAmount >= copaymentLimit) {
-              serviceFeeRemarks = `負担上限月額適用（上限¥${copaymentLimit.toLocaleString()}）`;
+            autoCopaymentAmount = Math.min(calculatedStandardCopayment, copaymentLimit);
+            if (autoCopaymentAmount >= copaymentLimit) {
+              autoServiceFeeRemarks = `負担上限月額適用（上限¥${copaymentLimit.toLocaleString()}）`;
             } else {
-              serviceFeeRemarks = `利用${effectiveAttendanceDays}日（実提供${effectiveServiceHours.toFixed(1)}h）・1割負担`;
+              autoServiceFeeRemarks = `利用${effectiveAttendanceDays}日（実提供${effectiveServiceHours.toFixed(1)}h）・1割負担`;
             }
           } else {
-            copaymentAmount = 0;
-            serviceFeeRemarks = '当月利用実績なし';
+            autoCopaymentAmount = 0;
+            autoServiceFeeRemarks = '当月利用実績なし';
           }
         }
+
+        // 手動入力値の復元（wage_snapshot.manual_service_fee_copayment 優先、未マイグレーションDB互換フォールバック付き）
+        let manualCopaymentAmount: number | null = null;
+        if (dbRecord && dbRecord.manual_service_fee_copayment !== undefined && dbRecord.manual_service_fee_copayment !== null) {
+          manualCopaymentAmount = Number(dbRecord.manual_service_fee_copayment);
+        } else if (
+          dbRecord &&
+          dbRecord.service_fee_deduction !== undefined &&
+          dbRecord.service_fee_deduction !== null &&
+          dbRecord.service_fee_copayment !== undefined &&
+          dbRecord.service_fee_copayment !== null &&
+          Number(dbRecord.service_fee_deduction) !== Number(dbRecord.service_fee_copayment)
+        ) {
+          manualCopaymentAmount = Number(dbRecord.service_fee_deduction);
+        }
+
+        const copaymentAmount = manualCopaymentAmount !== null ? manualCopaymentAmount : autoCopaymentAmount;
+        const serviceFeeRemarks = manualCopaymentAmount !== null ? '手動入力' : autoServiceFeeRemarks;
 
         const finalDedTotal = copaymentAmount + actualExpenseTotal;
 
@@ -812,7 +841,10 @@ export function useWageSummary() {
           allowanceItems,
           allowanceTotal: finalOtherAllowanceTotal,
           wageTotal: finalWageTotal,
+          autoServiceFeeCopayment: autoCopaymentAmount,
+          manualServiceFeeCopayment: manualCopaymentAmount,
           serviceFeeCopayment: copaymentAmount,
+          autoServiceFeeRemarks,
           serviceFeeRemarks,
           actualExpenseTotal,
           deductionItems,
@@ -861,6 +893,39 @@ export function useWageSummary() {
     return sortedData.slice((currentPage - 1) * pageSize, currentPage * pageSize);
   }, [sortedData, currentPage, pageSize]);
 
+  const updateManualServiceFee = useCallback((memberId: string, rawValue: string) => {
+    setData(prev =>
+      prev.map(row => {
+        if (row.id !== memberId) return row;
+
+        const trimmed = rawValue.trim();
+        let nextManual: number | null;
+        if (trimmed === '') {
+          nextManual = null;
+        } else {
+          const parsed = Number(trimmed);
+          if (Number.isNaN(parsed)) return row;
+          const sanitized = Math.max(0, Math.round(parsed));
+          nextManual = sanitized === row.autoServiceFeeCopayment ? null : sanitized;
+        }
+
+        const nextEffective = nextManual !== null ? nextManual : row.autoServiceFeeCopayment;
+        const nextDedTotal = nextEffective + (row.actualExpenseTotal || 0);
+        const nextPayment = (row.wageTotal || 0) - nextDedTotal;
+        const nextRemarks = nextManual !== null ? '手動入力' : (row.autoServiceFeeRemarks || '');
+
+        return {
+          ...row,
+          manualServiceFeeCopayment: nextManual,
+          serviceFeeCopayment: nextEffective,
+          serviceFeeRemarks: nextRemarks,
+          dedTotal: nextDedTotal,
+          payment: nextPayment,
+        };
+      })
+    );
+  }, []);
+
   const confirmWageSummary = useCallback(async (monthStr: string, officeId?: string) => {
     try {
       setLoading(true);
@@ -875,7 +940,8 @@ export function useWageSummary() {
         incentive_total: r.incentiveTotal,
         other_allowance_total: r.allowanceTotal || 0,
         wage_total: r.wageTotal,
-        service_fee_copayment: r.serviceFeeCopayment || 0,
+        service_fee_copayment: r.autoServiceFeeCopayment || 0,
+        manual_service_fee_copayment: r.manualServiceFeeCopayment,
         service_fee_deduction: r.serviceFeeCopayment || 0,
         actual_expense_deduction: r.actualExpenseTotal || 0,
         deduction_total: r.dedTotal,
@@ -884,10 +950,28 @@ export function useWageSummary() {
 
       if (wageRecords.length > 0) {
         try {
-          const { data: insertedSummaries } = await supabase
+          let insertedSummaries: { id: string; member_id: string }[] | null = null;
+          const firstRes = await supabase
             .from('wage_snapshot')
             .upsert(wageRecords, { onConflict: 'office_id,target_period,member_id' })
             .select('id, member_id');
+
+          if (firstRes.error) {
+            const errMsg = firstRes.error.message || '';
+            if (errMsg.includes('manual_service_fee_copayment') || firstRes.error.code === '42703') {
+              // 未マイグレーション環境へのフォールバック（service_fee_copayment=自動値, service_fee_deduction=最終適用値）
+              const fallbackRecords = wageRecords.map(({ manual_service_fee_copayment: _omit, ...rest }) => rest);
+              const retryRes = await supabase
+                .from('wage_snapshot')
+                .upsert(fallbackRecords, { onConflict: 'office_id,target_period,member_id' })
+                .select('id, member_id');
+              insertedSummaries = retryRes.data as { id: string; member_id: string }[] | null;
+            } else {
+              console.warn('Could not upsert wage_snapshot:', firstRes.error);
+            }
+          } else {
+            insertedSummaries = firstRes.data as { id: string; member_id: string }[] | null;
+          }
 
           const summaryMap = new Map((insertedSummaries || []).map((s: any) => [s.member_id, s.id]));
 
@@ -1054,6 +1138,7 @@ export function useWageSummary() {
     sortConfig,
     handleSort,
     fetchWageSummary,
+    updateManualServiceFee,
     confirmWageSummary,
     cancelWageSummary,
     sortedData,

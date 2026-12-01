@@ -669,6 +669,8 @@ export type WageSnapshotTableItem = {
   incentive_total: number;
   other_allowance_total: number;
   wage_total: number;
+  service_fee_copayment?: number;
+  manual_service_fee_copayment?: number | null;
   service_fee_deduction: number;
   actual_expense_deduction: number;
   deduction_total: number;

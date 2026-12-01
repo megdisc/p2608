@@ -34,7 +34,7 @@ const getTabCategory = (tabId: string): string => {
   // 2. 人の情報（利用者、職員）
   const peopleTabIds = [
     // 利用者
-    'projectUser', 'memberRecipientCertificate', 'memberOffice', 'memberSchedule', 'skillEvaluation', 'baseWageAssignment',
+    'projectUser', 'memberRecipientCertificate', 'memberSupportPlan', 'memberOffice', 'memberSchedule', 'skillEvaluation', 'baseWageAssignment',
     // 職員
     'staff', 'staffQualification', 'staffOffice', 'staffWorkStyle', 'staffSchedule',
   ];
@@ -422,8 +422,8 @@ export function ScreenCompositionPage() {
       subCategory: '2.1. 概要',
       physicalName: 'office_reward_setting_summaries',
       tableType: '従属マスタ',
-      logicalName: '事業所加算・減算割当概要',
-      description: '各事業所における加算・減算割当の有効年月・適用期間の管理（加算・減算項目セットの履歴管理）',
+      logicalName: '事業所体制届出概要',
+      description: '各事業所における体制届出（事業所体制加算および食事・送迎体制）の有効期間・履歴管理（「体制届出」タブで管理）',
       columns: [
         { name: 'id', desc: '概要ID' },
         { name: 'office_id', desc: '事業所ID（officesのIDを参照）' },
@@ -439,8 +439,8 @@ export function ScreenCompositionPage() {
       subCategory: '2.1. 概要',
       physicalName: 'office_reward_setting_details',
       tableType: '従属マスタ',
-      logicalName: '事業所加算・減算割当詳細',
-      description: '事業所加算・減算割当概要に紐づく対象加算・減算項目の一覧（セットを構成する各項目）',
+      logicalName: '事業所体制届出詳細',
+      description: '事業所体制届出概要に紐づく届出済の加算項目一覧（単独チェック項目・排他プルダウン選択項目を紐付け）',
       columns: [
         { name: 'id', desc: '詳細ID' },
         { name: 'summary_id', desc: '概要ID（office_reward_setting_summariesのIDを参照）' },
@@ -716,6 +716,27 @@ export function ScreenCompositionPage() {
         { name: 'valid_from', desc: '支給決定開始日' },
         { name: 'valid_to', desc: '支給決定終了日' },
         { name: 'remarks', desc: '備考・特記事項' },
+        { name: 'deleted_at', desc: '削除日時（NULL: 有効）' },
+        { name: 'is_deleted', desc: '削除フラグ（論理削除連動生成列: deleted_at IS NOT NULL）' },
+        { name: 'created_at', desc: '作成日時' },
+        { name: 'updated_at', desc: '更新日時' }
+      ]
+    },
+    {
+      category: '3. アカウントとユーザー',
+      subCategory: '3.2. 利用者',
+      physicalName: 'member_support_plans',
+      tableType: '従属マスタ',
+      logicalName: '利用者個別支援計画',
+      description: '利用者の個別支援計画の適用期間履歴・同意交付状態管理マスタ（「個別支援計画」タブで管理。個別支援計画未作成減算の自動判定根拠）',
+      status: 'added',
+      columns: [
+        { name: 'id', desc: '計画履歴ID' },
+        { name: 'member_id', desc: '利用者ID（FK -> members.id）' },
+        { name: 'valid_from', desc: '適用開始日（計画期間開始年月日）' },
+        { name: 'valid_to', desc: '適用終了日（計画期間終了年月日。NULL: 継続中）' },
+        { name: 'is_delivered', desc: '同意・交付済フラグ（true: 作成・同意・交付完了 / false: 未交付）' },
+        { name: 'remarks', desc: '備考' },
         { name: 'deleted_at', desc: '削除日時（NULL: 有効）' },
         { name: 'is_deleted', desc: '削除フラグ（論理削除連動生成列: deleted_at IS NOT NULL）' },
         { name: 'created_at', desc: '作成日時' },

@@ -22,8 +22,7 @@ const VALID_CATEGORIES = new Set<string>([
 const MEMBER_ADDITION_CODES = new Set<string>([
   '521111', // 送迎加算(片道)
   '521112', // 送迎加算(同一敷地内等)
-  '521121', // 欠席時対応加算(I)
-  '521122', // 欠席時対応加算(II)
+  '521121', // 欠席時対応加算
   '521141', // 食事提供体制加算
   '514111', // リハビリテーション加算
   '514121', // 入浴介助加算
@@ -121,8 +120,7 @@ const ONE_WAY_OCCURRENCE_CODES = new Set<string>([
 ]);
 
 const PER_TIME_OCCURRENCE_CODES = new Set<string>([
-  '521121', // 欠席時対応加算(I)
-  '521122', // 欠席時対応加算(II)
+  '521121', // 欠席時対応加算
   '531121', // 帰宅時支援加算
 ]);
 

@@ -118,7 +118,7 @@ export function ProjectSidebar({ activeTab, setActiveTab }: ProjectSidebarProps)
         <div className="nav-section">
           <div className="nav-category">{MENU_CATEGORIES.PEOPLE}</div>
           <button 
-            className={`nav-button ${['screenUser', 'projectUser', 'memberRecipientCertificate', 'memberOffice', 'memberSchedule', 'skillEvaluation', 'baseWageAssignment'].includes(activeTab) ? 'active' : ''}`}
+            className={`nav-button ${['screenUser', 'projectUser', 'memberRecipientCertificate', 'memberSupportPlan', 'memberOffice', 'memberSchedule', 'skillEvaluation', 'baseWageAssignment'].includes(activeTab) ? 'active' : ''}`}
             onClick={() => setActiveTab('projectUser')}
           >
             {PAGE_NAMES.SCREEN_USER}

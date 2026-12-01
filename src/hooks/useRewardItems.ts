@@ -38,31 +38,33 @@ export function useRewardItems() {
 
       if (error) throw error;
 
-      const formatted: RewardItem[] = (data || []).map((ri: any) => {
-        const code = ri.code || '';
-        const name = ri.name || '';
-        const resolvedCategory = resolveRewardItemCategory(ri.item_category, code, name);
-        const resolvedOccurrence = resolveRewardOccurrenceType(ri.occurrence_type, code, name, resolvedCategory);
-        const monthlyLimit =
-          ri.monthly_limit_count !== null && ri.monthly_limit_count !== undefined
-            ? ri.monthly_limit_count
-            : (code === '531121' ? 1 : null);
+      const formatted: RewardItem[] = (data || [])
+        .filter((ri: any) => (ri.code || '').trim() !== '521122')
+        .map((ri: any) => {
+          const code = (ri.code || '').trim();
+          const name = code === '521121' ? '欠席時対応加算' : (ri.name || '');
+          const resolvedCategory = resolveRewardItemCategory(ri.item_category, code, name);
+          const resolvedOccurrence = resolveRewardOccurrenceType(ri.occurrence_type, code, name, resolvedCategory);
+          const monthlyLimit =
+            ri.monthly_limit_count !== null && ri.monthly_limit_count !== undefined
+              ? ri.monthly_limit_count
+              : (code === '531121' ? 1 : null);
 
-        return {
-          id: ri.id,
-          service_type_id: ri.service_type_id || '',
-          service_type_name: ri.service_types?.name || '就労継続支援B型',
-          code,
-          name,
-          item_category: resolvedCategory,
-          occurrence_type: resolvedOccurrence,
-          unit_value: ri.unit_value ?? 0,
-          calc_rate: ri.calc_rate ?? 0,
-          monthly_limit_count: monthlyLimit,
-          valid_from: ri.valid_from || '2024-04-01',
-          valid_to: ri.valid_to || null
-        };
-      });
+          return {
+            id: ri.id,
+            service_type_id: ri.service_type_id || '',
+            service_type_name: ri.service_types?.name || '就労継続支援B型',
+            code,
+            name,
+            item_category: resolvedCategory,
+            occurrence_type: resolvedOccurrence,
+            unit_value: ri.unit_value ?? 0,
+            calc_rate: ri.calc_rate ?? 0,
+            monthly_limit_count: monthlyLimit,
+            valid_from: ri.valid_from || '2024-04-01',
+            valid_to: ri.valid_to || null
+          };
+        });
 
       setItems(formatted);
     } catch (err) {

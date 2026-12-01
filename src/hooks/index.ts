@@ -41,6 +41,7 @@ export * from './useReserveSettings';
 export * from './useWageClosingSettings';
 export * from './useSalaryClosingSettings';
 export * from './useRecipientCertificates';
+export * from './useSupportPlans';
 export * from './useReserveSummary';
 export * from './useBaseRewards';
 export * from './useServiceBilling';

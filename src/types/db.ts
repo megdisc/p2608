@@ -656,6 +656,20 @@ export type ServiceBillingSnapshotTableItem = {
   updated_at?: string;
 };
 
+// 利用者個別支援計画
+export type MemberSupportPlanTableItem = {
+  id: string; // UUID
+  member_id: string; // UUID
+  valid_from: string; // YYYY-MM-DD
+  valid_to?: string | null; // YYYY-MM-DD
+  is_delivered: boolean;
+  remarks?: string | null;
+  deleted_at?: string | null;
+  is_deleted?: boolean;
+  created_at?: string;
+  updated_at?: string;
+};
+
 // 工賃・控除総額スナップショット
 export type WageSnapshotTableItem = {
   id?: string;

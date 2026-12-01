@@ -278,13 +278,12 @@ ON CONFLICT (code) DO UPDATE SET
   category = EXCLUDED.category,
   is_direct_care = EXCLUDED.is_direct_care;
 
--- 3.3 加算・減算項目マスタ (reward_items) 全31件
+-- 3.3 加算・減算項目マスタ (reward_items) 全30件
 INSERT INTO public.reward_items (id, service_type_id, code, name, item_category, occurrence_type, unit_value, calc_rate, monthly_limit_count) VALUES
 -- 就労継続支援B型 (21)
 ('66666666-0000-0000-0000-000000000001', '11111111-0000-0000-0000-000000000001', '521111', '送迎加算(片道)', 'member_addition', 'one_way', 10.00, 0.00, 54),
 ('66666666-0000-0000-0000-000000000002', '11111111-0000-0000-0000-000000000001', '521112', '送迎加算(同一敷地内等)', 'member_addition', 'one_way', 7.00, 0.00, 54),
-('66666666-0000-0000-0000-000000000003', '11111111-0000-0000-0000-000000000001', '521121', '欠席時対応加算(I)', 'member_addition', 'per_time', 94.00, 0.00, 4),
-('66666666-0000-0000-0000-000000000004', '11111111-0000-0000-0000-000000000001', '521122', '欠席時対応加算(II)', 'member_addition', 'per_time', 94.00, 0.00, 4),
+('66666666-0000-0000-0000-000000000003', '11111111-0000-0000-0000-000000000001', '521121', '欠席時対応加算', 'member_addition', 'per_time', 94.00, 0.00, 4),
 ('66666666-0000-0000-0000-000000000005', '11111111-0000-0000-0000-000000000001', '521131', '目標工賃達成指導員配置加算', 'office_addition', 'daily', 45.00, 0.00, NULL),
 ('66666666-0000-0000-0000-000000000006', '11111111-0000-0000-0000-000000000001', '521141', '食事提供体制加算', 'member_addition', 'daily', 30.00, 0.00, 30),
 ('66666666-0000-0000-0000-000000000007', '11111111-0000-0000-0000-000000000001', '521151', '福祉専門職員配置等加算(I)', 'office_addition', 'daily', 15.00, 0.00, NULL),
@@ -560,6 +559,23 @@ ON CONFLICT (id) DO UPDATE SET
   copayment_office_name = EXCLUDED.copayment_office_name,
   valid_from = EXCLUDED.valid_from,
   valid_to = EXCLUDED.valid_to,
+  remarks = EXCLUDED.remarks;
+
+-- 7.2 利用者個別支援計画 (member_support_plans)
+INSERT INTO public.member_support_plans (id, member_id, valid_from, valid_to, is_delivered, remarks) VALUES
+('99100000-0000-0000-0000-000000000001', 'b362ad61-3ab9-42b3-a53c-1b77f985b85a', '2024-07-01', '2025-06-30', true, '初回計画作成・交付済'),
+('99100000-0000-0000-0000-000000000002', 'b362ad61-3ab9-42b3-a53c-1b77f985b85a', '2025-07-01', NULL, true, '更新計画作成・交付済'),
+('99100000-0000-0000-0000-000000000003', 'e98c7634-1eb3-4e42-b062-841f39c043e0', '2024-07-01', '2025-06-30', true, '初回計画作成・交付済'),
+('99100000-0000-0000-0000-000000000004', 'e98c7634-1eb3-4e42-b062-841f39c043e0', '2025-07-01', NULL, true, '更新計画作成・交付済'),
+('99100000-0000-0000-0000-000000000005', 'a1b2c3d4-e5f6-7890-1234-56789abcdef0', '2024-07-01', NULL, true, '計画作成・交付済'),
+('99100000-0000-0000-0000-000000000006', 'f0e9d8c7-b6a5-4321-0987-6543210fedc2', '2024-07-01', NULL, true, '計画作成・交付済'),
+('99100000-0000-0000-0000-000000000007', 'c5555555-5555-5555-5555-555555555555', '2024-07-01', NULL, true, '計画作成・交付済'),
+('99100000-0000-0000-0000-000000000008', 'c6666666-6666-6666-6666-666666666666', '2024-07-01', NULL, true, '計画作成・交付済')
+ON CONFLICT (id) DO UPDATE SET
+  member_id = EXCLUDED.member_id,
+  valid_from = EXCLUDED.valid_from,
+  valid_to = EXCLUDED.valid_to,
+  is_delivered = EXCLUDED.is_delivered,
   remarks = EXCLUDED.remarks;
 
 -- 8. 利用者工賃単価割当 (member_wage_settings)

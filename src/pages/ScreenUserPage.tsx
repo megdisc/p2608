@@ -5,6 +5,7 @@ import { Tabs } from '../components/ui';
 
 import { ProjectUserPage } from './ProjectUserPage';
 import { RecipientCertificatePage } from './RecipientCertificatePage';
+import { SupportPlanPage } from './SupportPlanPage';
 import { MemberOfficePage } from './MemberOfficePage';
 import { MemberSchedulePage } from './MemberSchedulePage';
 import { SkillEvaluationPage } from './SkillEvaluationPage';
@@ -21,6 +22,8 @@ export function ScreenUserPage() {
         return <ProjectUserPage />;
       case 'memberRecipientCertificate':
         return <RecipientCertificatePage />;
+      case 'memberSupportPlan':
+        return <SupportPlanPage />;
       case 'memberOffice':
         return <MemberOfficePage />;
       case 'memberSchedule':

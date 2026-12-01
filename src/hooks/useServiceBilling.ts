@@ -1,7 +1,7 @@
 import { useState, useCallback, useEffect } from 'react';
 import { supabase } from '../lib';
 import { getCurrentJSTMonth } from '../utils';
-import { isRewardSubtractionCategory } from '../constants';
+import { resolveRewardItemCategory } from '../constants';
 import type { 
   ServiceBillingRow, 
   ServiceBillingSummary, 
@@ -224,7 +224,8 @@ export function useServiceBilling(selectedOfficeId: string | null, initialMonth?
           _memberRewardRes,
           rewardItemsRes,
           baseRewardRes,
-          systemSnapshotRes
+          systemSnapshotRes,
+          supportPlansRes,
         ] = await Promise.all([
           attendanceQuery,
           supabase.from('member_recipient_certificates').select('*'),
@@ -234,10 +235,13 @@ export function useServiceBilling(selectedOfficeId: string | null, initialMonth?
           supabase.from('reward_items').select('*'),
           supabase.from('base_reward_items').select('*'),
           supabase.from('service_provision_system_snapshot').select('*').eq('target_period', monthStr),
+          supabase.from('member_support_plans').select('*').or('is_deleted.eq.false,is_deleted.is.null'),
         ]);
 
         const certMap = new Map((certsRes.data || []).map(c => [c.member_id, c]));
         const rewardItemMap = new Map((rewardItemsRes.data || []).map(r => [r.id, r]));
+        const supportPlansAvailable = !supportPlansRes.error;
+        const allSupportPlans: any[] = supportPlansAvailable ? (supportPlansRes.data || []) : [];
 
         // サービス提供体制スナップショット（自動算定値の正本記録）を参照
         const targetSnapshot = (systemSnapshotRes.data || []).find((s: any) => !officeId || s.office_id === officeId);
@@ -258,18 +262,30 @@ export function useServiceBilling(selectedOfficeId: string | null, initialMonth?
         const serviceCode = matchedBaseReward?.service_code || (staffingRatio === '7.5:1' ? '111111' : '111211');
         const unitPrice = 10.0;
 
-        // 事業所加算（体制加算）の特定
-        const officeRewards = (officeRewardRes.data || [])
-          .filter((r: any) => !officeId || r.office_id === officeId)
+        // 対象月に有効な事業所体制届出の特定
+        const periodStartDate = `${monthStr}-01`;
+        const periodNextStartDate = `${nextMonthStr}-01`;
+        const officeRewardRecords = (officeRewardRes.data || []).filter((r: any) => {
+          if (officeId && r.office_id !== officeId) return false;
+          if (r.valid_from && r.valid_from >= periodNextStartDate) return false;
+          if (r.valid_to && r.valid_to < periodStartDate) return false;
+          return true;
+        });
+
+        const officeRewards = officeRewardRecords
           .map((r: any) => rewardItemMap.get(r.reward_item_id))
           .filter(Boolean);
+
+        const officeRewardCodes = new Set<string>(officeRewards.map((item: any) => (item.code || '').trim()));
+        const hasOfficeNotificationSettings = officeRewards.length > 0;
 
         const rows: ServiceBillingRow[] = relevantMembers.map(member => {
           const cert = certMap.get(member.id);
           const memberAttendances = (attendancesRes.data || []).filter((a: any) => a.member_id === member.id);
 
-          // 出席日数
-          const attendanceDays = memberAttendances.filter((a: any) => a.status === 'present' || (Number(a.service_hours) || 0) > 0).length;
+          // 出席レコードと出席日数
+          const presentAttendances = memberAttendances.filter((a: any) => a.status === 'present' || (Number(a.service_hours) || 0) > 0);
+          const attendanceDays = presentAttendances.length;
           
           // 食事提供日数
           const mealDays = memberAttendances.filter((a: any) => a.has_meal).length;
@@ -293,12 +309,19 @@ export function useServiceBilling(selectedOfficeId: string | null, initialMonth?
             });
           }
 
-          // 2. 体制加算（目標工賃達成指導員加算など）
+          // 2. 事業所体制加算（日額加算：目標工賃達成指導員配置加算・福祉専門職員配置等加算など）
           let additionUnits = 0;
+          const monthlyRateAdditions: any[] = [];
           if (attendanceDays > 0) {
-            if (officeRewards.length > 0) {
-              officeRewards.forEach((item: any) => {
-                if (!isRewardSubtractionCategory(item.item_category) && item.occurrence_type === 'daily') {
+            const officeOnlyAdditions = officeRewards.filter(
+              (item: any) => resolveRewardItemCategory(item.item_category, item.code, item.name) === 'office_addition'
+            );
+
+            if (officeOnlyAdditions.length > 0) {
+              officeOnlyAdditions.forEach((item: any) => {
+                if (item.occurrence_type === 'monthly' && Number(item.calc_rate) > 0) {
+                  monthlyRateAdditions.push(item);
+                } else if (Number(item.unit_value) > 0) {
                   const itemUnits = Math.round(Number(item.unit_value) * attendanceDays);
                   additionUnits += itemUnits;
                   details.push({
@@ -312,25 +335,27 @@ export function useServiceBilling(selectedOfficeId: string | null, initialMonth?
                   });
                 }
               });
-            } else {
-              // デフォルトの体制加算（目標工賃達成指導員加算 16単位/日）
-              const defaultAddUnits = attendanceDays * 16;
+            } else if (!hasOfficeNotificationSettings) {
+              // 体制届出が未設定の場合の標準フォールバック（目標工賃達成指導員配置加算）
+              const defaultAddUnits = attendanceDays * 45;
               additionUnits += defaultAddUnits;
               details.push({
                 rewardItemId: '66666666-0000-0000-0000-000000000005',
                 serviceCode: '521131',
                 itemName: '目標工賃達成指導員配置加算',
                 itemCategory: 'addition',
-                unitValue: 16,
+                unitValue: 45,
                 count: attendanceDays,
                 totalItemUnits: defaultAddUnits,
               });
             }
           }
 
-          // 3. 個別加算（食事提供・送迎・欠席時対応）
-          if (mealDays > 0) {
-            const mealUnits = mealDays * 30;
+          // 3. 利用者個別加算（食事提供・送迎・欠席時対応）
+          const canApplyMeal = !hasOfficeNotificationSettings || officeRewardCodes.has('521141');
+          const effectiveMealDays = canApplyMeal ? Math.min(mealDays, 30) : 0;
+          if (effectiveMealDays > 0) {
+            const mealUnits = effectiveMealDays * 30;
             additionUnits += mealUnits;
             details.push({
               rewardItemId: '66666666-0000-0000-0000-000000000006',
@@ -338,41 +363,148 @@ export function useServiceBilling(selectedOfficeId: string | null, initialMonth?
               itemName: '食事提供体制加算',
               itemCategory: 'addition',
               unitValue: 30,
-              count: mealDays,
+              count: effectiveMealDays,
               totalItemUnits: mealUnits,
             });
           }
 
-          if (pickupCount > 0) {
-            const pickupUnits = pickupCount * 10;
+          const hasSameSiteTransport = officeRewardCodes.has('521112');
+          const hasOneWayTransport = officeRewardCodes.has('521111');
+          const canApplyTransport = !hasOfficeNotificationSettings || hasOneWayTransport || hasSameSiteTransport;
+          const effectivePickupCount = canApplyTransport ? Math.min(pickupCount, 54) : 0;
+          if (effectivePickupCount > 0) {
+            const transportUnit = hasSameSiteTransport && !hasOneWayTransport ? 7 : 10;
+            const transportCode = hasSameSiteTransport && !hasOneWayTransport ? '521112' : '521111';
+            const transportName = hasSameSiteTransport && !hasOneWayTransport ? '送迎加算(同一敷地内等)' : '送迎加算(片道)';
+            const transportRewardId = hasSameSiteTransport && !hasOneWayTransport
+              ? '66666666-0000-0000-0000-000000000002'
+              : '66666666-0000-0000-0000-000000000001';
+            const pickupUnits = effectivePickupCount * transportUnit;
             additionUnits += pickupUnits;
             details.push({
-              rewardItemId: '66666666-0000-0000-0000-000000000001',
-              serviceCode: '521111',
-              itemName: '送迎加算(片道)',
+              rewardItemId: transportRewardId,
+              serviceCode: transportCode,
+              itemName: transportName,
               itemCategory: 'addition',
-              unitValue: 10,
-              count: pickupCount,
+              unitValue: transportUnit,
+              count: effectivePickupCount,
               totalItemUnits: pickupUnits,
             });
           }
 
-          if (absenteeDays > 0) {
-            const absenteeUnits = absenteeDays * 94;
+          // 欠席時対応加算（公定規則：就労B型は区分なし1種類・94単位/回・月上限4回）
+          const effectiveAbsenteeDays = Math.min(absenteeDays, 4);
+          if (effectiveAbsenteeDays > 0) {
+            const absenteeUnits = effectiveAbsenteeDays * 94;
             additionUnits += absenteeUnits;
             details.push({
               rewardItemId: '66666666-0000-0000-0000-000000000003',
               serviceCode: '521121',
-              itemName: '欠席時対応加算(I)',
+              itemName: '欠席時対応加算',
               itemCategory: 'addition',
               unitValue: 94,
-              count: absenteeDays,
+              count: effectiveAbsenteeDays,
               totalItemUnits: absenteeUnits,
             });
           }
 
-          const subtractionUnits = 0;
-          const totalUnits = baseRewardUnits + additionUnits - subtractionUnits;
+          // 4. 利用者個別減算（個別支援計画未作成減算：3ヶ月未満30%減算 / 3ヶ月以上50%減算）
+          let subtractionUnits = 0;
+          if (supportPlansAvailable && attendanceDays > 0) {
+            const memberPlans = allSupportPlans.filter(
+              (p: any) => p.member_id === member.id && !p.is_deleted && p.is_delivered !== false
+            );
+
+            let unplannedDays30 = 0;
+            let unplannedDays50 = 0;
+
+            presentAttendances.forEach((att: any) => {
+              const attDate: string = String(att.target_period || '').substring(0, 10);
+              if (!attDate) return;
+
+              const hasValidPlan = memberPlans.some(
+                (p: any) => p.valid_from <= attDate && (!p.valid_to || p.valid_to >= attDate)
+              );
+
+              if (!hasValidPlan) {
+                // 直前の有効計画終了日から3ヶ月以上経過していれば50%減算、それ以外は30%減算
+                const priorPlans = memberPlans
+                  .filter((p: any) => p.valid_to && p.valid_to < attDate)
+                  .sort((a: any, b: any) => String(b.valid_to).localeCompare(String(a.valid_to)));
+
+                let isOverThreeMonths = false;
+                if (priorPlans.length > 0) {
+                  const lastEnd = new Date(`${priorPlans[0].valid_to}T00:00:00Z`);
+                  const currentAtt = new Date(`${attDate}T00:00:00Z`);
+                  const diffMonths =
+                    (currentAtt.getUTCFullYear() - lastEnd.getUTCFullYear()) * 12 +
+                    (currentAtt.getUTCMonth() - lastEnd.getUTCMonth());
+                  if (diffMonths >= 3) {
+                    isOverThreeMonths = true;
+                  }
+                }
+
+                if (isOverThreeMonths) {
+                  unplannedDays50 += 1;
+                } else {
+                  unplannedDays30 += 1;
+                }
+              }
+            });
+
+            if (unplannedDays30 > 0) {
+              const dailySub30 = Math.round(baseDailyUnit * 0.3);
+              const subUnits30 = dailySub30 * unplannedDays30;
+              subtractionUnits += subUnits30;
+              details.push({
+                rewardItemId: '66666666-0000-0000-0000-000000000018',
+                serviceCode: '521194',
+                itemName: '個別支援計画未作成減算（30%）',
+                itemCategory: 'subtraction',
+                unitValue: dailySub30,
+                count: unplannedDays30,
+                totalItemUnits: subUnits30,
+              });
+            }
+
+            if (unplannedDays50 > 0) {
+              const dailySub50 = Math.round(baseDailyUnit * 0.5);
+              const subUnits50 = dailySub50 * unplannedDays50;
+              subtractionUnits += subUnits50;
+              details.push({
+                rewardItemId: '66666666-0000-0000-0000-000000000018',
+                serviceCode: '521194',
+                itemName: '個別支援計画未作成減算（50%）',
+                itemCategory: 'subtraction',
+                unitValue: dailySub50,
+                count: unplannedDays50,
+                totalItemUnits: subUnits50,
+              });
+            }
+          }
+
+          // 5. 月次定率体制加算（福祉・介護職員等処遇改善加算：基本報酬＋加算−減算の総単位数 × 加算率%）
+          const subTotalUnitsBeforeRate = Math.max(0, baseRewardUnits + additionUnits - subtractionUnits);
+          if (subTotalUnitsBeforeRate > 0 && monthlyRateAdditions.length > 0) {
+            monthlyRateAdditions.forEach((item: any) => {
+              const rate = Number(item.calc_rate) || 0;
+              const rateUnits = Math.round(subTotalUnitsBeforeRate * (rate / 100));
+              if (rateUnits > 0) {
+                additionUnits += rateUnits;
+                details.push({
+                  rewardItemId: item.id,
+                  serviceCode: item.code || '',
+                  itemName: item.name,
+                  itemCategory: 'addition',
+                  unitValue: rate,
+                  count: 1,
+                  totalItemUnits: rateUnits,
+                });
+              }
+            });
+          }
+
+          const totalUnits = Math.max(0, baseRewardUnits + additionUnits - subtractionUnits);
           const totalCostAmount = Math.floor(totalUnits * unitPrice);
           const calculatedCopaymentAmount = Math.floor(totalCostAmount * 0.1);
           const copaymentLimitAmount = cert?.copayment_limit_amount !== undefined && cert?.copayment_limit_amount !== null

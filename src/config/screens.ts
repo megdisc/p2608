@@ -39,7 +39,7 @@ export const SCREEN_CONFIGS: Record<string, ScreenConfig> = {
       { id: 'organization', label: PAGE_NAMES.ORGANIZATION },
       { id: 'office', label: PAGE_NAMES.OFFICE },
       { id: 'officeServiceType', label: PAGE_NAMES.SERVICE_TYPE },
-      { id: 'officeReward', label: PAGE_NAMES.REWARD_ITEM },
+      { id: 'officeReward', label: PAGE_NAMES.NOTIFICATION_STATUS },
     ],
   },
   SCREEN_CLIENT: {
@@ -82,6 +82,7 @@ export const SCREEN_CONFIGS: Record<string, ScreenConfig> = {
     tabs: [
       { id: 'projectUser', label: PAGE_NAMES.PROJECT_USER },
       { id: 'memberRecipientCertificate', label: PAGE_NAMES.RECIPIENT_CERTIFICATE },
+      { id: 'memberSupportPlan', label: PAGE_NAMES.SUPPORT_PLAN },
       { id: 'memberOffice', label: PAGE_NAMES.OFFICE },
       { id: 'memberSchedule', label: PAGE_NAMES.SERVICE_SCHEDULE },
       { id: 'skillEvaluation', label: PAGE_NAMES.SKILL_EVALUATION },

@@ -59,6 +59,7 @@ export * from './DashboardPage';
 export * from './AverageWagePage';
 export * from './MemberOfficePage';
 export * from './RecipientCertificatePage';
+export * from './SupportPlanPage';
 export * from './StaffAttendanceRecordPage';
 export * from './ScreenDailyReportPage';
 export * from './StaffSchedulePage';

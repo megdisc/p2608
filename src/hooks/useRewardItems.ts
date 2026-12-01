@@ -1,6 +1,11 @@
 import { useState, useCallback } from 'react';
 import { supabase } from '../lib';
-import { resolveRewardItemCategory, type RewardItemCategory } from '../constants';
+import {
+  resolveRewardItemCategory,
+  resolveRewardOccurrenceType,
+  type RewardItemCategory,
+  type RewardOccurrenceType,
+} from '../constants';
 
 export type RewardItem = {
   id: string;
@@ -10,7 +15,8 @@ export type RewardItem = {
   name: string;
   item_category: RewardItemCategory;
   item_category_label?: string;
-  occurrence_type: 'daily' | 'monthly';
+  occurrence_type: RewardOccurrenceType;
+  occurrence_type_label?: string;
   unit_value: number;
   calc_rate: number;
   monthly_limit_count: number | null;
@@ -32,20 +38,31 @@ export function useRewardItems() {
 
       if (error) throw error;
 
-      const formatted: RewardItem[] = (data || []).map((ri: any) => ({
-        id: ri.id,
-        service_type_id: ri.service_type_id || '',
-        service_type_name: ri.service_types?.name || '就労継続支援B型',
-        code: ri.code || '',
-        name: ri.name || '',
-        item_category: resolveRewardItemCategory(ri.item_category, ri.code, ri.name),
-        occurrence_type: ri.occurrence_type || 'daily',
-        unit_value: ri.unit_value ?? 0,
-        calc_rate: ri.calc_rate ?? 0,
-        monthly_limit_count: ri.monthly_limit_count ?? null,
-        valid_from: ri.valid_from || '2024-04-01',
-        valid_to: ri.valid_to || null
-      }));
+      const formatted: RewardItem[] = (data || []).map((ri: any) => {
+        const code = ri.code || '';
+        const name = ri.name || '';
+        const resolvedCategory = resolveRewardItemCategory(ri.item_category, code, name);
+        const resolvedOccurrence = resolveRewardOccurrenceType(ri.occurrence_type, code, name, resolvedCategory);
+        const monthlyLimit =
+          ri.monthly_limit_count !== null && ri.monthly_limit_count !== undefined
+            ? ri.monthly_limit_count
+            : (code === '531121' ? 1 : null);
+
+        return {
+          id: ri.id,
+          service_type_id: ri.service_type_id || '',
+          service_type_name: ri.service_types?.name || '就労継続支援B型',
+          code,
+          name,
+          item_category: resolvedCategory,
+          occurrence_type: resolvedOccurrence,
+          unit_value: ri.unit_value ?? 0,
+          calc_rate: ri.calc_rate ?? 0,
+          monthly_limit_count: monthlyLimit,
+          valid_from: ri.valid_from || '2024-04-01',
+          valid_to: ri.valid_to || null
+        };
+      });
 
       setItems(formatted);
     } catch (err) {

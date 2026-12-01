@@ -1,6 +1,7 @@
 import { useState, useCallback, useEffect } from 'react';
 import { supabase } from '../lib';
 import { getCurrentJSTMonth } from '../utils';
+import { isRewardSubtractionCategory } from '../constants';
 import type { 
   ServiceBillingRow, 
   ServiceBillingSummary, 
@@ -297,7 +298,7 @@ export function useServiceBilling(selectedOfficeId: string | null, initialMonth?
           if (attendanceDays > 0) {
             if (officeRewards.length > 0) {
               officeRewards.forEach((item: any) => {
-                if (item.occurrence_type === 'daily') {
+                if (!isRewardSubtractionCategory(item.item_category) && item.occurrence_type === 'daily') {
                   const itemUnits = Math.round(Number(item.unit_value) * attendanceDays);
                   additionUnits += itemUnits;
                   details.push({

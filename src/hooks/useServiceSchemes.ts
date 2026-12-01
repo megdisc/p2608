@@ -1,6 +1,12 @@
 import { useState, useCallback } from 'react';
 import { supabase } from '../lib';
-import { resolveRewardItemCategory, getRewardItemCategoryLabel, isRewardSubtractionCategory } from '../constants';
+import {
+  resolveRewardItemCategory,
+  getRewardItemCategoryLabel,
+  isRewardSubtractionCategory,
+  resolveRewardOccurrenceType,
+  getRewardOccurrenceTypeLabel,
+} from '../constants';
 
 export type ServiceSchemeItem = {
   id: string;
@@ -64,6 +70,7 @@ export function useServiceSchemes() {
 
       const rewardItems: ServiceDetailItem[] = (rewardRes.data || []).map((i: any) => {
         const resolvedCat = resolveRewardItemCategory(i.item_category, i.code, i.name);
+        const resolvedOcc = resolveRewardOccurrenceType(i.occurrence_type, i.code, i.name, resolvedCat);
         const isRate = (i.calc_rate || 0) > 0;
         return {
           id: i.id,
@@ -72,8 +79,8 @@ export function useServiceSchemes() {
           name: i.name,
           item_category: resolvedCat,
           item_category_label: getRewardItemCategoryLabel(resolvedCat),
-          occurrence_type: i.occurrence_type || 'daily',
-          occurrence_type_label: i.occurrence_type === 'monthly' ? '月次' : '日次',
+          occurrence_type: resolvedOcc,
+          occurrence_type_label: getRewardOccurrenceTypeLabel(resolvedOcc),
           unit_value: i.unit_value ?? 0,
           calc_rate: i.calc_rate ?? 0,
           value_type: isRate ? 'rate' : 'unit',

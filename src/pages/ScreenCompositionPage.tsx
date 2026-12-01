@@ -257,7 +257,7 @@ export function ScreenCompositionPage() {
         { name: 'calc_type', desc: '算定方式（fixed_units: 固定単位数 / rate_percent: 所定単位数×率 / conditional: 条件分岐算定）' },
         { name: 'unit_value', desc: '加減算単位数' },
         { name: 'calc_rate', desc: '定率算定率[%]' },
-        { name: 'occurrence_type', desc: '発生単位（daily: 日次発生 / monthly: 月次発生）' },
+        { name: 'occurrence_type', desc: '算定単位（daily: 1日につき / per_time: 1回につき / one_way: 片道につき / monthly: 1月につき）' },
         { name: 'monthly_limit_count', desc: '月間算定上限回数' },
         { name: 'valid_from', desc: '適用開始年月日（報酬改定施行日）', status: 'added' },
         { name: 'valid_to', desc: '適用終了年月日（改定による廃止日。NULL: 継続中）', status: 'added' },

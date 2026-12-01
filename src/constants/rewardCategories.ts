@@ -105,3 +105,92 @@ export function isRewardSubtractionCategory(category?: string | null): boolean {
     category === 'subtraction' ||
     category === 'reward_subtraction';
 }
+
+export type RewardOccurrenceType = 'daily' | 'per_time' | 'one_way' | 'monthly';
+
+export const REWARD_OCCURRENCE_TYPE_LABELS: Record<RewardOccurrenceType, string> = {
+  daily: '1日につき',
+  per_time: '1回につき',
+  one_way: '片道につき',
+  monthly: '1月につき',
+};
+
+const ONE_WAY_OCCURRENCE_CODES = new Set<string>([
+  '521111', // 送迎加算(片道)
+  '521112', // 送迎加算(同一敷地内等)
+]);
+
+const PER_TIME_OCCURRENCE_CODES = new Set<string>([
+  '521121', // 欠席時対応加算(I)
+  '521122', // 欠席時対応加算(II)
+  '531121', // 帰宅時支援加算
+]);
+
+const MONTHLY_OCCURRENCE_CODES = new Set<string>([
+  '521181', // 福祉・介護職員等処遇改善加算(I)
+  '521182', // 福祉・介護職員等処遇改善加算(II)
+]);
+
+const DAILY_SUBTRACTION_CODES = new Set<string>([
+  '521191', // 定員超過減算
+  '521192', // 人員基準欠如減算
+  '521193', // サービス管理責任者欠如減算
+  '521194', // 個別支援計画未作成減算
+  '522191', // 定員超過減算(A型)
+  '522192', // 人員基準欠如減算(A型)
+]);
+
+/**
+ * DBの occurrence_type 値を公的算定単位（1日につき / 1回につき / 片道につき / 1月につき）へ正規化する。
+ * DBがすでに新値 (per_time / one_way) の場合はそのまま返し、旧値 (daily / monthly) の場合はコード・名称に基づき公的算定単位へ補正する。
+ */
+export function resolveRewardOccurrenceType(
+  rawOccurrence?: string | null,
+  code?: string | null,
+  name?: string | null,
+  rawCategory?: string | null
+): RewardOccurrenceType {
+  if (rawOccurrence === 'per_time' || rawOccurrence === 'one_way') {
+    return rawOccurrence;
+  }
+
+  const trimmedCode = (code || '').trim();
+  const trimmedName = (name || '').trim();
+
+  if (ONE_WAY_OCCURRENCE_CODES.has(trimmedCode) || trimmedName.includes('送迎加算')) {
+    return 'one_way';
+  }
+
+  if (
+    PER_TIME_OCCURRENCE_CODES.has(trimmedCode) ||
+    trimmedName.includes('欠席時対応') ||
+    trimmedName.includes('帰宅時支援') ||
+    trimmedName.includes('訪問支援特別')
+  ) {
+    return 'per_time';
+  }
+
+  if (
+    DAILY_SUBTRACTION_CODES.has(trimmedCode) ||
+    isRewardSubtractionCategory(rawCategory) ||
+    trimmedName.endsWith('減算') ||
+    trimmedName.includes('減算(')
+  ) {
+    return 'daily';
+  }
+
+  if (
+    MONTHLY_OCCURRENCE_CODES.has(trimmedCode) ||
+    trimmedName.includes('処遇改善') ||
+    trimmedName.includes('上限額管理') ||
+    rawOccurrence === 'monthly'
+  ) {
+    return 'monthly';
+  }
+
+  return 'daily';
+}
+
+export function getRewardOccurrenceTypeLabel(occurrenceType: RewardOccurrenceType): string {
+  return REWARD_OCCURRENCE_TYPE_LABELS[occurrenceType] || REWARD_OCCURRENCE_TYPE_LABELS.daily;
+}

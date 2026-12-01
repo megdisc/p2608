@@ -2,7 +2,7 @@ import { useEffect, useMemo, useCallback } from 'react';
 import { DataPage, type Column, DateDisplay } from '../components';
 import type { RewardItem } from '../hooks';
 import { useAlert } from '../contexts';
-import { TABLE_COLUMNS, getRewardItemCategoryLabel } from '../constants';
+import { TABLE_COLUMNS, getRewardItemCategoryLabel, getRewardOccurrenceTypeLabel } from '../constants';
 import { useRewardItems, useServiceTypes } from '../hooks';
 
 export function RewardItemPage() {
@@ -34,6 +34,7 @@ export function RewardItemPage() {
       ...item,
       service_type_name: item.service_type_name || stMap.get(item.service_type_id) || '就労継続支援B型',
       item_category_label: getRewardItemCategoryLabel(item.item_category),
+      occurrence_type_label: getRewardOccurrenceTypeLabel(item.occurrence_type),
     }));
   }, [items, serviceTypes]);
 
@@ -76,15 +77,14 @@ export function RewardItemPage() {
     },
     { 
       key: 'occurrence_type', 
-      header: TABLE_COLUMNS.OCCURRENCE_TYPE, 
+      header: TABLE_COLUMNS.CALCULATION_UNIT, 
       sortable: true,
+      sortKey: 'occurrence_type_label',
       className: 'bg-base-data',
       style: (item: RewardItem) => ({
         backgroundColor: isBType(item) ? 'var(--palette-yellow-300)' : 'transparent',
       }),
-      render: (item: RewardItem) => {
-        return item.occurrence_type === 'monthly' ? '月次発生' : '日次発生';
-      }
+      render: (item: RewardItem) => getRewardOccurrenceTypeLabel(item.occurrence_type)
     },
     { 
       key: 'unit_value', 

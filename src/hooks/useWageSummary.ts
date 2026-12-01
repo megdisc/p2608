@@ -1035,19 +1035,33 @@ export function useWageSummary() {
         }
       }
 
-      // サービス費用総額スナップショット (service_billing_snapshot) への確定状態保存
+      // サービス費用総額スナップショット (service_billing_snapshot) への確定状態同期
+      // ※既存レコードが存在する場合のみ利用者自己負担額(final_copayment_amount)を更新し、
+      //   サービス費用画面の確定前に 0円 の不完全スナップショット行を新規作成しないようにする
       try {
-        const billingSnapshots = data.map(r => ({
-          office_id: officeId || null,
-          target_period: monthStr,
-          member_id: r.id,
-          final_copayment_amount: r.serviceFeeCopayment || 0,
-          status: 'confirmed'
-        }));
-        if (billingSnapshots.length > 0) {
+        let existingBillingQuery = supabase
+          .from('service_billing_snapshot')
+          .select('id, member_id')
+          .eq('target_period', monthStr);
+        if (officeId) {
+          existingBillingQuery = existingBillingQuery.eq('office_id', officeId);
+        }
+        const { data: existingBillings } = await existingBillingQuery;
+        const existingByMember = new Map<string, string>(
+          (existingBillings || []).map((b: any) => [b.member_id, b.id])
+        );
+
+        for (const r of data) {
+          const existingId = existingByMember.get(r.id);
+          if (!existingId) continue;
           await supabase
             .from('service_billing_snapshot')
-            .upsert(billingSnapshots, { onConflict: 'office_id,target_period,member_id' });
+            .update({
+              final_copayment_amount: r.serviceFeeCopayment || 0,
+              status: 'confirmed',
+              updated_at: new Date().toISOString(),
+            })
+            .eq('id', existingId);
         }
       } catch (billingErr) {
         console.warn('Could not sync service_billing_snapshot status:', billingErr);

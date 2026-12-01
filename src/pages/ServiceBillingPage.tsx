@@ -51,7 +51,8 @@ export function ServiceBillingPage() {
               <th className="w-150 text-left">{TABLE_COLUMNS.NAME}</th>
               <th className="w-80 text-right">{TABLE_COLUMNS.ATTENDANCE_DAYS}</th>
               <th className="w-100 text-right">{TABLE_COLUMNS.BASE_REWARD}</th>
-              <th className="w-90 text-right">{TABLE_COLUMNS.ADDITION_TOTAL}</th>
+              <th className="w-90 text-right">{TABLE_COLUMNS.ADDITION_ONLY_TOTAL}</th>
+              <th className="w-90 text-right">{TABLE_COLUMNS.SUBTRACTION_TOTAL}</th>
               <th className="w-100 text-right">{TABLE_COLUMNS.TOTAL_UNITS}</th>
               <th className="w-130 text-right">{TABLE_COLUMNS.TOTAL_COST}</th>
               <th className="w-140 text-right">{TABLE_COLUMNS.COPAYMENT_LIMIT}</th>
@@ -62,7 +63,7 @@ export function ServiceBillingPage() {
           <tbody>
             {data.length === 0 ? (
               <tr>
-                <td colSpan={11} className="empty-message">表示するデータがありません</td>
+                <td colSpan={12} className="empty-message">表示するデータがありません</td>
               </tr>
             ) : (
               data.map(row => {
@@ -97,6 +98,16 @@ export function ServiceBillingPage() {
                       <td className="text-right">
                         <NumberDisplay value={row.additionUnits} />
                       </td>
+                      <td
+                        className="text-right"
+                        style={{ color: row.subtractionUnits > 0 ? 'var(--color-error)' : undefined }}
+                      >
+                        {row.subtractionUnits > 0 ? (
+                          <>-<NumberDisplay value={row.subtractionUnits} /></>
+                        ) : (
+                          <NumberDisplay value={0} />
+                        )}
+                      </td>
                       <td className="text-right">
                         <NumberDisplay value={row.totalUnits} />
                       </td>
@@ -118,7 +129,7 @@ export function ServiceBillingPage() {
                     {isExpanded && (
                       <tr className="row-bg-subtle">
                         <td></td>
-                        <td colSpan={10} className="cell-padding-wide">
+                        <td colSpan={11} className="cell-padding-wide">
                           <div className="billing-detail-container">
                             <div className="billing-detail-header">
                               【{row.memberName} 様の算定内訳明細】 (地域単価: ¥{row.unitPrice.toFixed(2)})
@@ -140,31 +151,53 @@ export function ServiceBillingPage() {
                                   </tr>
                                 </thead>
                                 <tbody>
-                                  {row.details.map((d, idx) => (
-                                    <tr key={idx}>
-                                      <td>
-                                        <span className={d.itemCategory === 'base_reward' ? 'status-badge-confirmed' : 'status-badge-warning'}>
-                                          {d.itemCategory === 'base_reward' ? TABLE_COLUMNS.BASE_REWARD : '加算'}
-                                        </span>
-                                      </td>
-                                      <td>
-                                        {d.serviceCode && <span className="text-muted mr-2">[{d.serviceCode}]</span>}
-                                        {d.itemName}
-                                      </td>
-                                      <td className="text-right">
-                                        <NumberDisplay value={d.unitValue} />
-                                      </td>
-                                      <td className="text-right">
-                                        <NumberDisplay value={d.count} />
-                                      </td>
-                                      <td className="text-right">
-                                        <NumberDisplay value={d.totalItemUnits} />
-                                      </td>
-                                      <td className="text-right">
-                                        <CurrencyDisplay value={Math.floor(d.totalItemUnits * row.unitPrice)} />
-                                      </td>
-                                    </tr>
-                                  ))}
+                                  {row.details.map((d, idx) => {
+                                    const isSub = d.itemCategory === 'subtraction';
+                                    const badgeClass =
+                                      d.itemCategory === 'base_reward'
+                                        ? 'status-badge-confirmed'
+                                        : isSub
+                                          ? 'status-badge-unconfirmed'
+                                          : 'status-badge-warning';
+                                    const badgeLabel =
+                                      d.itemCategory === 'base_reward'
+                                        ? TABLE_COLUMNS.BASE_REWARD
+                                        : isSub
+                                          ? TABLE_COLUMNS.SUBTRACTION
+                                          : '加算';
+
+                                    return (
+                                      <tr key={idx}>
+                                        <td>
+                                          <span className={badgeClass}>
+                                            {badgeLabel}
+                                          </span>
+                                        </td>
+                                        <td>
+                                          {d.serviceCode && <span className="text-muted mr-2">[{d.serviceCode}]</span>}
+                                          {d.itemName}
+                                        </td>
+                                        <td className="text-right">
+                                          <NumberDisplay value={d.unitValue} />
+                                        </td>
+                                        <td className="text-right">
+                                          <NumberDisplay value={d.count} />
+                                        </td>
+                                        <td
+                                          className="text-right"
+                                          style={{ color: isSub ? 'var(--color-error)' : undefined }}
+                                        >
+                                          {isSub ? '-' : ''}<NumberDisplay value={d.totalItemUnits} />
+                                        </td>
+                                        <td
+                                          className="text-right"
+                                          style={{ color: isSub ? 'var(--color-error)' : undefined }}
+                                        >
+                                          {isSub ? '-' : ''}<CurrencyDisplay value={Math.floor(d.totalItemUnits * row.unitPrice)} />
+                                        </td>
+                                      </tr>
+                                    );
+                                  })}
                                 </tbody>
                               </table>
                             )}
@@ -192,6 +225,18 @@ export function ServiceBillingPage() {
                 </td>
                 <td className="text-right">
                   <NumberDisplay value={data.reduce((acc, r) => acc + r.additionUnits, 0)} />
+                </td>
+                <td
+                  className="text-right"
+                  style={{
+                    color: data.reduce((acc, r) => acc + r.subtractionUnits, 0) > 0 ? 'var(--color-error)' : undefined
+                  }}
+                >
+                  {data.reduce((acc, r) => acc + r.subtractionUnits, 0) > 0 ? (
+                    <>-<NumberDisplay value={data.reduce((acc, r) => acc + r.subtractionUnits, 0)} /></>
+                  ) : (
+                    <NumberDisplay value={0} />
+                  )}
                 </td>
                 <td className="text-right">
                   <NumberDisplay value={data.reduce((acc, r) => acc + r.totalUnits, 0)} />

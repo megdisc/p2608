@@ -295,7 +295,25 @@ export function DailyWorkRecordPage(props: DailyWorkRecordPageProps = {}) {
               disabled={isConfirmed}
               value={item.contactDate || ''}
               onChange={(newVal) => {
-                const newDrafts = draftData.map(d => d.userId === item.userId ? { ...d, contactDate: newVal } : d);
+                // 公定規則：利用予定日の前々日・前日・当日（0〜2日前）の欠席連絡時に欠席時対応フラグを自動補助判定
+                let autoAbsentee: boolean | undefined;
+                if (item.attendanceStatus === 'absent' && newVal && currentDate) {
+                  const targetMs = new Date(`${currentDate}T00:00:00Z`).getTime();
+                  const contactMs = new Date(`${newVal}T00:00:00Z`).getTime();
+                  const diffDays = Math.round((targetMs - contactMs) / (1000 * 60 * 60 * 24));
+                  autoAbsentee = diffDays >= 0 && diffDays <= 2;
+                } else if (!newVal) {
+                  autoAbsentee = false;
+                }
+                const newDrafts = draftData.map(d =>
+                  d.userId === item.userId
+                    ? {
+                        ...d,
+                        contactDate: newVal,
+                        ...(autoAbsentee !== undefined ? { isAbsenteeSupported: autoAbsentee } : {}),
+                      }
+                    : d
+                );
                 updateData(newDrafts);
               }}
               style={{ width: '125px' }}

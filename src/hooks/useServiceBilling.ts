@@ -43,6 +43,33 @@ export function useServiceBilling(selectedOfficeId: string | null, initialMonth?
       const nextMonth = month === 12 ? 1 : month + 1;
       const nextYear = month === 12 ? year + 1 : year;
       const nextMonthStr = `${nextYear}-${String(nextMonth).padStart(2, '0')}`;
+      const periodStartDate = `${monthStr}-01`;
+      const periodNextStartDate = `${nextMonthStr}-01`;
+
+      // 対象月に有効な受給者証を優先して取得するヘルパー
+      const buildActiveCertMap = (certRows: any[]) => {
+        const grouped = new Map<string, any[]>();
+        (certRows || []).forEach((c: any) => {
+          if (c.is_deleted) return;
+          const list = grouped.get(c.member_id) || [];
+          list.push(c);
+          grouped.set(c.member_id, list);
+        });
+
+        const result = new Map<string, any>();
+        grouped.forEach((list, memberId) => {
+          const sorted = [...list].sort((a, b) =>
+            String(b.valid_from || '').localeCompare(String(a.valid_from || ''))
+          );
+          const activeInMonth = sorted.find(
+            c =>
+              (!c.valid_from || c.valid_from < periodNextStartDate) &&
+              (!c.valid_to || c.valid_to >= periodStartDate)
+          );
+          result.set(memberId, activeInMonth || sorted[0]);
+        });
+        return result;
+      };
 
       // 1. 月次確定状態の確認
       let closingQuery = supabase
@@ -73,15 +100,36 @@ export function useServiceBilling(selectedOfficeId: string | null, initialMonth?
         .select('*')
         .order('yomigana', { ascending: true });
 
-      // 利用者事業所割当でフィルタリング（office_member_settings）
+      // 利用者事業所割当の取得（office_member_settings：全事業所表示時の事業所特定にも利用）
+      const { data: allOfficeMembers } = await supabase
+        .from('office_member_settings')
+        .select('member_id, office_id, valid_from, valid_to');
+
+      const memberOfficeMap = new Map<string, string>();
+      const memberOfficeGrouped = new Map<string, any[]>();
+      (allOfficeMembers || []).forEach((om: any) => {
+        const list = memberOfficeGrouped.get(om.member_id) || [];
+        list.push(om);
+        memberOfficeGrouped.set(om.member_id, list);
+      });
+      memberOfficeGrouped.forEach((list, memberId) => {
+        const sorted = [...list].sort((a, b) =>
+          String(b.valid_from || '').localeCompare(String(a.valid_from || ''))
+        );
+        const active = sorted.find(
+          om =>
+            (!om.valid_from || om.valid_from < periodNextStartDate) &&
+            (!om.valid_to || om.valid_to >= periodStartDate)
+        );
+        const chosen = active || sorted[0];
+        if (chosen?.office_id) memberOfficeMap.set(memberId, chosen.office_id);
+      });
+
       let officeMemberIds: Set<string> | null = null;
       if (officeId) {
-        const { data: officeMembers } = await supabase
-          .from('office_member_settings')
-          .select('member_id')
-          .eq('office_id', officeId);
-        if (officeMembers && officeMembers.length > 0) {
-          officeMemberIds = new Set(officeMembers.map(m => m.member_id));
+        const matchedMembers = (allOfficeMembers || []).filter((m: any) => m.office_id === officeId);
+        if (matchedMembers.length > 0) {
+          officeMemberIds = new Set(matchedMembers.map((m: any) => m.member_id));
         }
       }
 
@@ -118,11 +166,11 @@ export function useServiceBilling(selectedOfficeId: string | null, initialMonth?
           detailsBySummaryId.set(d.summary_id, list);
         });
 
-        // 受給者証情報のマップ
+        // 受給者証情報のマップ（対象月に有効な履歴を優先）
         const { data: certData } = await supabase
           .from('member_recipient_certificates')
           .select('*');
-        const certMap = new Map((certData || []).map(c => [c.member_id, c]));
+        const certMap = buildActiveCertMap(certData || []);
 
         const rows: ServiceBillingRow[] = (snapshotRows || []).map((s: any) => {
           const member = (membersData || []).find(m => m.id === s.member_id) || {
@@ -183,7 +231,7 @@ export function useServiceBilling(selectedOfficeId: string | null, initialMonth?
             memberCode: member.code || '',
             memberName: member.name || '',
             memberYomigana: member.yomigana || '',
-            recipientNumber: cert?.recipient_number || '',
+            recipientNumber: cert?.certificate_number || cert?.recipient_number || '',
             attendanceDays: Number(s.attendance_days) || 0,
             baseRewardUnits: Number(s.base_reward_units) || 0,
             additionUnits: Number(s.addition_units) || 0,
@@ -238,61 +286,83 @@ export function useServiceBilling(selectedOfficeId: string | null, initialMonth?
           supabase.from('member_support_plans').select('*').or('is_deleted.eq.false,is_deleted.is.null'),
         ]);
 
-        const certMap = new Map((certsRes.data || []).map(c => [c.member_id, c]));
+        const certMap = buildActiveCertMap(certsRes.data || []);
         const rewardItemMap = new Map((rewardItemsRes.data || []).map(r => [r.id, r]));
         const supportPlansAvailable = !supportPlansRes.error;
         const allSupportPlans: any[] = supportPlansAvailable ? (supportPlansRes.data || []) : [];
 
-        // サービス提供体制スナップショット（自動算定値の正本記録）を参照
-        const targetSnapshot = (systemSnapshotRes.data || []).find((s: any) => !officeId || s.office_id === officeId);
+        // サービス提供体制スナップショットを事業所ID別にマップ化
+        const snapshotByOffice = new Map<string, any>();
+        (systemSnapshotRes.data || []).forEach((s: any) => {
+          if (s.office_id) snapshotByOffice.set(s.office_id, s);
+        });
+        const defaultSnapshot = (systemSnapshotRes.data || []).find((s: any) => !officeId || s.office_id === officeId);
 
-        // 人員配置基準の判定: スナップショットの determined_staffing_ratio を優先参照
-        const rawRatio = targetSnapshot?.determined_staffing_ratio || '7.5:1';
-        const staffingRatio = rawRatio.replace('配置', '').trim() || '7.5:1';
+        // 対象月に有効な事業所体制届出を事業所ID別にグルーピング（全事業所表示時の重複加算を防止）
+        const officeRewardsByOffice = new Map<string, any[]>();
+        const officeRewardSeenIds = new Map<string, Set<string>>();
+        (officeRewardRes.data || []).forEach((r: any) => {
+          if (officeId && r.office_id !== officeId) return;
+          if (r.valid_from && r.valid_from >= periodNextStartDate) return;
+          if (r.valid_to && r.valid_to < periodStartDate) return;
 
-        // 工賃達成区分の判定
-        const wageTier = targetSnapshot?.determined_wage_tier;
+          const item = rewardItemMap.get(r.reward_item_id);
+          if (!item || !r.office_id) return;
 
-        // 基本報酬公定単位数
-        const matchedBaseReward = (baseRewardRes.data || []).find((b: any) => 
-          b.staffing_ratio === staffingRatio && (!wageTier || b.wage_achievement_tier === wageTier)
-        ) || (baseRewardRes.data || []).find((b: any) => b.staffing_ratio === staffingRatio);
+          const seen = officeRewardSeenIds.get(r.office_id) || new Set<string>();
+          if (seen.has(item.id)) return;
+          seen.add(item.id);
+          officeRewardSeenIds.set(r.office_id, seen);
 
-        const baseDailyUnit = matchedBaseReward ? matchedBaseReward.base_units : (staffingRatio === '7.5:1' ? 584 : 520);
-        const serviceCode = matchedBaseReward?.service_code || (staffingRatio === '7.5:1' ? '111111' : '111211');
-        const unitPrice = 10.0;
-
-        // 対象月に有効な事業所体制届出の特定
-        const periodStartDate = `${monthStr}-01`;
-        const periodNextStartDate = `${nextMonthStr}-01`;
-        const officeRewardRecords = (officeRewardRes.data || []).filter((r: any) => {
-          if (officeId && r.office_id !== officeId) return false;
-          if (r.valid_from && r.valid_from >= periodNextStartDate) return false;
-          if (r.valid_to && r.valid_to < periodStartDate) return false;
-          return true;
+          const list = officeRewardsByOffice.get(r.office_id) || [];
+          list.push(item);
+          officeRewardsByOffice.set(r.office_id, list);
         });
 
-        const officeRewards = officeRewardRecords
-          .map((r: any) => rewardItemMap.get(r.reward_item_id))
-          .filter(Boolean);
-
-        const officeRewardCodes = new Set<string>(officeRewards.map((item: any) => (item.code || '').trim()));
-        const hasOfficeNotificationSettings = officeRewards.length > 0;
+        const unitPrice = 10.0;
 
         const rows: ServiceBillingRow[] = relevantMembers.map(member => {
           const cert = certMap.get(member.id);
           const memberAttendances = (attendancesRes.data || []).filter((a: any) => a.member_id === member.id);
+
+          // 利用者の所属事業所を特定（指定事業所 > 出勤実績の事業所 > 事業所割当）
+          const memberOfficeId =
+            officeId ||
+            memberAttendances.find((a: any) => a.office_id)?.office_id ||
+            memberOfficeMap.get(member.id) ||
+            '';
+
+          // 所属事業所のサービス提供体制スナップショットから基本報酬を特定
+          const targetSnapshot = (memberOfficeId ? snapshotByOffice.get(memberOfficeId) : null) || defaultSnapshot;
+          const rawRatio = targetSnapshot?.determined_staffing_ratio || '7.5:1';
+          const staffingRatio = rawRatio.replace('配置', '').trim() || '7.5:1';
+          const wageTier = targetSnapshot?.determined_wage_tier;
+
+          const matchedBaseReward = (baseRewardRes.data || []).find((b: any) =>
+            b.staffing_ratio === staffingRatio && (!wageTier || b.wage_achievement_tier === wageTier)
+          ) || (baseRewardRes.data || []).find((b: any) => b.staffing_ratio === staffingRatio);
+
+          const baseDailyUnit = matchedBaseReward ? matchedBaseReward.base_units : (staffingRatio === '7.5:1' ? 584 : 520);
+          const serviceCode = matchedBaseReward?.service_code || (staffingRatio === '7.5:1' ? '111111' : '111211');
+
+          // 所属事業所の体制届出一覧を取得
+          const officeRewards = memberOfficeId ? (officeRewardsByOffice.get(memberOfficeId) || []) : [];
+          const officeRewardCodes = new Set<string>(officeRewards.map((item: any) => (item.code || '').trim()));
+          const hasOfficeNotificationSettings = officeRewards.length > 0;
 
           // 出席レコードと出席日数
           const presentAttendances = memberAttendances.filter((a: any) => a.status === 'present' || (Number(a.service_hours) || 0) > 0);
           const attendanceDays = presentAttendances.length;
           
           // 食事提供日数
-          const mealDays = memberAttendances.filter((a: any) => a.has_meal).length;
+          const mealDays = memberAttendances.filter((a: any) => a.has_meal && a.status !== 'absent').length;
           // 送迎回数 (片道合計)
-          const pickupCount = memberAttendances.reduce((acc: number, a: any) => acc + (a.has_pickup ? 1 : 0) + (a.has_dropoff ? 1 : 0), 0);
-          // 欠席時対応日数
-          const absenteeDays = memberAttendances.filter((a: any) => a.is_absentee_supported).length;
+          const pickupCount = memberAttendances.reduce((acc: number, a: any) => {
+            if (a.status === 'absent') return acc;
+            return acc + (a.has_pickup ? 1 : 0) + (a.has_dropoff ? 1 : 0);
+          }, 0);
+          // 欠席時対応日数（欠席かつ対応済み）
+          const absenteeDays = memberAttendances.filter((a: any) => a.is_absentee_supported && a.status === 'absent').length;
 
           const details: ServiceBillingDetailItem[] = [];
 
@@ -352,7 +422,9 @@ export function useServiceBilling(selectedOfficeId: string | null, initialMonth?
           }
 
           // 3. 利用者個別加算（食事提供・送迎・欠席時対応）
-          const canApplyMeal = !hasOfficeNotificationSettings || officeRewardCodes.has('521141');
+          // 食事提供体制加算：事業所届出あり かつ 低所得要件（生活保護・低所得・一般1のみ対象、一般2は対象外）かつ 月上限30回
+          const isMealIncomeEligible = !cert?.income_category || cert.income_category !== 'general_2';
+          const canApplyMeal = (!hasOfficeNotificationSettings || officeRewardCodes.has('521141')) && isMealIncomeEligible;
           const effectiveMealDays = canApplyMeal ? Math.min(mealDays, 30) : 0;
           if (effectiveMealDays > 0) {
             const mealUnits = effectiveMealDays * 30;
@@ -522,7 +594,7 @@ export function useServiceBilling(selectedOfficeId: string | null, initialMonth?
             memberCode: member.code || '',
             memberName: member.name || '',
             memberYomigana: member.yomigana || '',
-            recipientNumber: cert?.recipient_number || '',
+            recipientNumber: cert?.certificate_number || cert?.recipient_number || '',
             attendanceDays,
             baseRewardUnits,
             additionUnits,
@@ -608,8 +680,9 @@ export function useServiceBilling(selectedOfficeId: string | null, initialMonth?
           existing.memberNames.push(row.memberName);
         }
         existing.totalCount += item.count;
-        existing.totalUnits += item.totalItemUnits;
-        existing.estimatedAmount = Math.floor(existing.totalUnits * row.unitPrice);
+        const signedUnits = item.itemCategory === 'subtraction' ? -Math.abs(item.totalItemUnits) : item.totalItemUnits;
+        existing.totalUnits += signedUnits;
+        existing.estimatedAmount = Math.trunc(existing.totalUnits * row.unitPrice);
 
         itemMap.set(key, existing);
       });

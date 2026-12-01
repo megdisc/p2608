@@ -1,5 +1,6 @@
 import { useState, useCallback } from 'react';
 import { supabase } from '../lib';
+import { resolveRewardItemCategory, getRewardItemCategoryLabel, isRewardSubtractionCategory } from '../constants';
 
 export type ServiceSchemeItem = {
   id: string;
@@ -62,15 +63,15 @@ export function useServiceSchemes() {
       });
 
       const rewardItems: ServiceDetailItem[] = (rewardRes.data || []).map((i: any) => {
-        const isSub = i.item_category === 'subtraction';
+        const resolvedCat = resolveRewardItemCategory(i.item_category, i.code, i.name);
         const isRate = (i.calc_rate || 0) > 0;
         return {
           id: i.id,
           service_scheme_id: '33333333-3333-3333-3333-333333333333',
           scheme_name: '就労継続支援B型標準サービス体系',
           name: i.name,
-          item_category: isSub ? 'reward_subtraction' : 'reward_addition',
-          item_category_label: isSub ? '給付費体制減算' : '給付費体制加算',
+          item_category: resolvedCat,
+          item_category_label: getRewardItemCategoryLabel(resolvedCat),
           occurrence_type: i.occurrence_type || 'daily',
           occurrence_type_label: i.occurrence_type === 'monthly' ? '月次' : '日次',
           unit_value: i.unit_value ?? 0,
@@ -161,13 +162,30 @@ export function useServiceSchemes() {
 
       const activeItems = drafts.filter(i => !deletedIds.includes(i.id));
       for (const item of activeItems) {
-        const isRewardItem = item.item_category === 'reward_addition' || item.item_category === 'reward_subtraction' || item.item_category === 'addition' || item.item_category === 'subtraction';
+        const isRewardItem =
+          item.item_category === 'office_addition' ||
+          item.item_category === 'office_subtraction' ||
+          item.item_category === 'member_addition' ||
+          item.item_category === 'member_subtraction' ||
+          item.item_category === 'reward_addition' ||
+          item.item_category === 'reward_subtraction' ||
+          item.item_category === 'addition' ||
+          item.item_category === 'subtraction';
 
         if (isRewardItem) {
+          const resolvedCategory =
+            item.item_category === 'office_addition' ||
+            item.item_category === 'office_subtraction' ||
+            item.item_category === 'member_addition' ||
+            item.item_category === 'member_subtraction'
+              ? item.item_category
+              : isRewardSubtractionCategory(item.item_category)
+                ? 'office_subtraction'
+                : 'office_addition';
           const upsertData: any = {
             service_type_id: '11111111-0000-0000-0000-000000000001',
             name: item.name,
-            item_category: (item.item_category === 'reward_subtraction' || item.item_category === 'subtraction') ? 'subtraction' : 'addition',
+            item_category: resolvedCategory,
             occurrence_type: item.occurrence_type || 'daily',
             unit_value: item.unit_value || 0,
             calc_rate: item.calc_rate || 0,

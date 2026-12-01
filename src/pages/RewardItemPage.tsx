@@ -2,7 +2,7 @@ import { useEffect, useMemo, useCallback } from 'react';
 import { DataPage, type Column, DateDisplay } from '../components';
 import type { RewardItem } from '../hooks';
 import { useAlert } from '../contexts';
-import { TABLE_COLUMNS } from '../constants';
+import { TABLE_COLUMNS, getRewardItemCategoryLabel } from '../constants';
 import { useRewardItems, useServiceTypes } from '../hooks';
 
 export function RewardItemPage() {
@@ -33,6 +33,7 @@ export function RewardItemPage() {
     return items.map(item => ({
       ...item,
       service_type_name: item.service_type_name || stMap.get(item.service_type_id) || '就労継続支援B型',
+      item_category_label: getRewardItemCategoryLabel(item.item_category),
     }));
   }, [items, serviceTypes]);
 
@@ -66,14 +67,12 @@ export function RewardItemPage() {
       key: 'item_category', 
       header: TABLE_COLUMNS.TYPE, 
       sortable: true,
+      sortKey: 'item_category_label',
       className: 'bg-base-data',
       style: (item: RewardItem) => ({
         backgroundColor: isBType(item) ? 'var(--palette-yellow-300)' : 'transparent',
       }),
-      render: (item: RewardItem) => {
-        const isAddition = item.item_category === 'addition' || (item.item_category as string) === 'reward_addition';
-        return isAddition ? '体制加算' : '体制減算';
-      }
+      render: (item: RewardItem) => getRewardItemCategoryLabel(item.item_category)
     },
     { 
       key: 'occurrence_type', 

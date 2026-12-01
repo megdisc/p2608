@@ -1,5 +1,6 @@
 import { useState, useCallback } from 'react';
 import { supabase } from '../lib';
+import { resolveRewardItemCategory, type RewardItemCategory } from '../constants';
 
 export type RewardItem = {
   id: string;
@@ -7,7 +8,8 @@ export type RewardItem = {
   service_type_name?: string;
   code: string;
   name: string;
-  item_category: 'addition' | 'subtraction';
+  item_category: RewardItemCategory;
+  item_category_label?: string;
   occurrence_type: 'daily' | 'monthly';
   unit_value: number;
   calc_rate: number;
@@ -36,7 +38,7 @@ export function useRewardItems() {
         service_type_name: ri.service_types?.name || '就労継続支援B型',
         code: ri.code || '',
         name: ri.name || '',
-        item_category: (ri.item_category === 'subtraction' || ri.item_category === 'reward_subtraction') ? 'subtraction' : 'addition',
+        item_category: resolveRewardItemCategory(ri.item_category, ri.code, ri.name),
         occurrence_type: ri.occurrence_type || 'daily',
         unit_value: ri.unit_value ?? 0,
         calc_rate: ri.calc_rate ?? 0,
@@ -73,7 +75,7 @@ export function useRewardItems() {
           service_type_id: item.service_type_id || '11111111-0000-0000-0000-000000000001',
           code: item.code.trim(),
           name: item.name,
-          item_category: item.item_category || 'addition',
+          item_category: item.item_category || 'office_addition',
           occurrence_type: item.occurrence_type || 'daily',
           unit_value: Number(item.unit_value) || 0,
           calc_rate: Number(item.calc_rate) || 0,

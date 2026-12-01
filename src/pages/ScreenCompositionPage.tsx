@@ -253,7 +253,7 @@ export function ScreenCompositionPage() {
         { name: 'service_type_id', desc: '所属支援種別ID' },
         { name: 'code', desc: 'サービス詳細コード（国保連給付費算定6桁コード。例: 521111: 送迎加算, 521121: 欠席時対応加算 など）' },
         { name: 'name', desc: 'サービス詳細名称' },
-        { name: 'item_category', desc: '項目区分（addition: 体制加算 / subtraction: 体制減算）' },
+        { name: 'item_category', desc: '項目区分（office_addition: 事業所体制加算 / office_subtraction: 事業所体制減算 / member_addition: 利用者個別加算 / member_subtraction: 利用者個別減算）' },
         { name: 'calc_type', desc: '算定方式（fixed_units: 固定単位数 / rate_percent: 所定単位数×率 / conditional: 条件分岐算定）' },
         { name: 'unit_value', desc: '加減算単位数' },
         { name: 'calc_rate', desc: '定率算定率[%]' },

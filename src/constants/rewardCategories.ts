@@ -20,8 +20,10 @@ const VALID_CATEGORIES = new Set<string>([
 
 // 旧区分値 ('addition' / 'subtraction') からのフォールバック判定用マッピング
 const MEMBER_ADDITION_CODES = new Set<string>([
-  '521111', // 送迎加算(片道)
-  '521112', // 送迎加算(同一敷地内等)
+  '521111', // 送迎加算(I)
+  '521112', // 送迎加算(II)
+  '521113', // 送迎加算(I)(同一敷地内等)
+  '521114', // 送迎加算(II)(同一敷地内等)
   '521121', // 欠席時対応加算
   '521141', // 食事提供体制加算
   '514111', // リハビリテーション加算
@@ -31,7 +33,8 @@ const MEMBER_ADDITION_CODES = new Set<string>([
 ]);
 
 const MEMBER_SUBTRACTION_CODES = new Set<string>([
-  '521194', // 個別支援計画未作成減算
+  '521194', // 個別支援計画未作成減算(1〜2月目)
+  '521190', // 個別支援計画未作成減算(3月目以降)
 ]);
 
 const MEMBER_ADDITION_NAME_KEYWORDS = [
@@ -115,8 +118,10 @@ export const REWARD_OCCURRENCE_TYPE_LABELS: Record<RewardOccurrenceType, string>
 };
 
 const ONE_WAY_OCCURRENCE_CODES = new Set<string>([
-  '521111', // 送迎加算(片道)
-  '521112', // 送迎加算(同一敷地内等)
+  '521111', // 送迎加算(I)
+  '521112', // 送迎加算(II)
+  '521113', // 送迎加算(I)(同一敷地内等)
+  '521114', // 送迎加算(II)(同一敷地内等)
 ]);
 
 const PER_TIME_OCCURRENCE_CODES = new Set<string>([
@@ -127,6 +132,8 @@ const PER_TIME_OCCURRENCE_CODES = new Set<string>([
 const MONTHLY_OCCURRENCE_CODES = new Set<string>([
   '521181', // 福祉・介護職員等処遇改善加算(I)
   '521182', // 福祉・介護職員等処遇改善加算(II)
+  '521183', // 福祉・介護職員等処遇改善加算(III)
+  '521184', // 福祉・介護職員等処遇改善加算(IV)
 ]);
 
 const DAILY_SUBTRACTION_CODES = new Set<string>([

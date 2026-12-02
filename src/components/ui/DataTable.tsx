@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useMemo } from 'react';
+import React, { useState, useRef, useEffect, useMemo, createContext, useContext } from 'react';
 import { createPortal } from 'react-dom';
 import { Button } from './Button';
 import { Input } from './Input';
@@ -14,6 +14,9 @@ import { MonthInput } from './MonthInput';
 import { MonthDisplay } from './MonthDisplay';
 import { YearInput } from './YearInput';
 import { Pagination } from './Pagination';
+
+/** 画面単位でページネーションを無効化するためのコンテキスト（false: 全件表示・ページャー非表示） */
+export const PaginationEnabledContext = createContext<boolean>(true);
 import { NumberInput } from './NumberInput';
 import { NumberDisplay } from './NumberDisplay';
 import { CurrencyInput } from './CurrencyInput';
@@ -177,7 +180,8 @@ export function DataTable<T extends { id: string }>({
     setInternalCurrentPage(page);
     if (onPageChange) onPageChange(page);
   };
-  const pageSize = 50;
+  const paginationEnabled = useContext(PaginationEnabledContext);
+  const pageSize = paginationEnabled ? 50 : Number.MAX_SAFE_INTEGER;
   // Sync when parent data changes (e.g. after save)
   useEffect(() => {
     const initialDeleted = new Set<string>();
@@ -1398,11 +1402,13 @@ export function DataTable<T extends { id: string }>({
           <div className="action-buttons"></div>
         )}
 
-        <Pagination 
-          currentPage={currentPage}
-          totalPages={totalPages}
-          onPageChange={setCurrentPage}
-        />
+        {paginationEnabled && (
+          <Pagination 
+            currentPage={currentPage}
+            totalPages={totalPages}
+            onPageChange={setCurrentPage}
+          />
+        )}
       </div>
 
       {tooltip.visible && createPortal(

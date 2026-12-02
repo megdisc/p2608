@@ -181,50 +181,7 @@ export function useServiceBilling(selectedOfficeId: string | null, initialMonth?
           const cert = certMap.get(s.member_id);
           const details = detailsBySummaryId.get(s.id) || [];
 
-          // もし details が空の場合、サマリ値から基本報酬明細と加算明細を自動補完
-          if (details.length === 0) {
-            const baseUnits = Number(s.base_reward_units) || 0;
-            const addUnits = Number(s.addition_units) || 0;
-            const days = Number(s.attendance_days) || 15;
-
-            if (baseUnits > 0) {
-              details.push({
-                serviceCode: '111111',
-                itemName: '就労継続支援Ｂ型サービス費 (7.5:1)',
-                itemCategory: 'base_reward',
-                unitValue: 584,
-                count: days,
-                totalItemUnits: baseUnits,
-              });
-            }
-
-            if (addUnits > 0) {
-              const targetIncentiveUnits = Math.min(addUnits, days * 16);
-              details.push({
-                rewardItemId: '66666666-0000-0000-0000-000000000005',
-                serviceCode: '521131',
-                itemName: '目標工賃達成指導員配置加算',
-                itemCategory: 'addition',
-                unitValue: 16,
-                count: days,
-                totalItemUnits: targetIncentiveUnits,
-              });
-
-              if (addUnits > targetIncentiveUnits) {
-                const remainingUnits = addUnits - targetIncentiveUnits;
-                details.push({
-                  rewardItemId: '66666666-0000-0000-0000-000000000006',
-                  serviceCode: '521141',
-                  itemName: '食事提供体制加算',
-                  itemCategory: 'addition',
-                  unitValue: 30,
-                  count: Math.round(remainingUnits / 30),
-                  totalItemUnits: remainingUnits,
-                });
-              }
-            }
-          }
-
+          // 明細が保存されていない場合はサマリ値のみを表示する（根拠のない推測明細は生成しない）
           return {
             id: s.id,
             memberId: s.member_id,
@@ -348,7 +305,6 @@ export function useServiceBilling(selectedOfficeId: string | null, initialMonth?
           // 所属事業所の体制届出一覧を取得
           const officeRewards = memberOfficeId ? (officeRewardsByOffice.get(memberOfficeId) || []) : [];
           const officeRewardCodes = new Set<string>(officeRewards.map((item: any) => (item.code || '').trim()));
-          const hasOfficeNotificationSettings = officeRewards.length > 0;
 
           // 出席レコードと出席日数
           const presentAttendances = memberAttendances.filter((a: any) => a.status === 'present' || (Number(a.service_hours) || 0) > 0);
@@ -387,12 +343,15 @@ export function useServiceBilling(selectedOfficeId: string | null, initialMonth?
               (item: any) => resolveRewardItemCategory(item.item_category, item.code, item.name) === 'office_addition'
             );
 
+            // 体制加算は指定権者への届出が算定要件のため、届出済み項目のみ算定する（未届出時のフォールバック計上は行わない）
             if (officeOnlyAdditions.length > 0) {
               officeOnlyAdditions.forEach((item: any) => {
                 if (item.occurrence_type === 'monthly' && Number(item.calc_rate) > 0) {
                   monthlyRateAdditions.push(item);
                 } else if (Number(item.unit_value) > 0) {
-                  const itemUnits = Math.round(Number(item.unit_value) * attendanceDays);
+                  // 1月につき算定の定額加算は月1回、それ以外（1日につき）は出席日数分
+                  const itemCount = item.occurrence_type === 'monthly' ? 1 : attendanceDays;
+                  const itemUnits = Math.round(Number(item.unit_value) * itemCount);
                   additionUnits += itemUnits;
                   details.push({
                     rewardItemId: item.id,
@@ -400,23 +359,10 @@ export function useServiceBilling(selectedOfficeId: string | null, initialMonth?
                     itemName: item.name,
                     itemCategory: 'addition',
                     unitValue: Number(item.unit_value),
-                    count: attendanceDays,
+                    count: itemCount,
                     totalItemUnits: itemUnits,
                   });
                 }
-              });
-            } else if (!hasOfficeNotificationSettings) {
-              // 体制届出が未設定の場合の標準フォールバック（目標工賃達成指導員配置加算）
-              const defaultAddUnits = attendanceDays * 45;
-              additionUnits += defaultAddUnits;
-              details.push({
-                rewardItemId: '66666666-0000-0000-0000-000000000005',
-                serviceCode: '521131',
-                itemName: '目標工賃達成指導員配置加算',
-                itemCategory: 'addition',
-                unitValue: 45,
-                count: attendanceDays,
-                totalItemUnits: defaultAddUnits,
               });
             }
           }
@@ -424,7 +370,8 @@ export function useServiceBilling(selectedOfficeId: string | null, initialMonth?
           // 3. 利用者個別加算（食事提供・送迎・欠席時対応）
           // 食事提供体制加算：事業所届出あり かつ 低所得要件（生活保護・低所得・一般1のみ対象、一般2は対象外）かつ 月上限30回
           const isMealIncomeEligible = !cert?.income_category || cert.income_category !== 'general_2';
-          const canApplyMeal = (!hasOfficeNotificationSettings || officeRewardCodes.has('521141')) && isMealIncomeEligible;
+          // 体制届出（食事提供体制加算）が登録されている場合のみ算定
+          const canApplyMeal = officeRewardCodes.has('521141') && isMealIncomeEligible;
           const effectiveMealDays = canApplyMeal ? Math.min(mealDays, 30) : 0;
           if (effectiveMealDays > 0) {
             const mealUnits = effectiveMealDays * 30;
@@ -440,23 +387,23 @@ export function useServiceBilling(selectedOfficeId: string | null, initialMonth?
             });
           }
 
-          const hasSameSiteTransport = officeRewardCodes.has('521112');
-          const hasOneWayTransport = officeRewardCodes.has('521111');
-          const canApplyTransport = !hasOfficeNotificationSettings || hasOneWayTransport || hasSameSiteTransport;
-          const effectivePickupCount = canApplyTransport ? Math.min(pickupCount, 54) : 0;
-          if (effectivePickupCount > 0) {
-            const transportUnit = hasSameSiteTransport && !hasOneWayTransport ? 7 : 10;
-            const transportCode = hasSameSiteTransport && !hasOneWayTransport ? '521112' : '521111';
-            const transportName = hasSameSiteTransport && !hasOneWayTransport ? '送迎加算(同一敷地内等)' : '送迎加算(片道)';
-            const transportRewardId = hasSameSiteTransport && !hasOneWayTransport
-              ? '66666666-0000-0000-0000-000000000002'
-              : '66666666-0000-0000-0000-000000000001';
+          // 送迎加算（令和6年度）：体制届出に登録された区分のみ算定。優先順 (I) > (II) > (I)同一敷地内等 > (II)同一敷地内等
+          // 521111: 送迎加算(I) 21単位 / 521112: 送迎加算(II) 10単位 / 521113・521114: 同一敷地内等（所定単位の70%）
+          const transportItem = ['521111', '521112', '521113', '521114']
+            .map(code => officeRewards.find((item: any) => (item.code || '').trim() === code))
+            .find((item: any) => item && Number(item.unit_value) > 0);
+          const transportLimit = Number(transportItem?.monthly_limit_count) || 0;
+          const effectivePickupCount = transportItem
+            ? (transportLimit > 0 ? Math.min(pickupCount, transportLimit) : pickupCount)
+            : 0;
+          if (transportItem && effectivePickupCount > 0) {
+            const transportUnit = Number(transportItem.unit_value);
             const pickupUnits = effectivePickupCount * transportUnit;
             additionUnits += pickupUnits;
             details.push({
-              rewardItemId: transportRewardId,
-              serviceCode: transportCode,
-              itemName: transportName,
+              rewardItemId: transportItem.id,
+              serviceCode: transportItem.code || '',
+              itemName: transportItem.name,
               itemCategory: 'addition',
               unitValue: transportUnit,
               count: effectivePickupCount,

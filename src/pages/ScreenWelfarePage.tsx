@@ -1,7 +1,7 @@
 import { PAGE_NAMES } from '../constants';
 import { getScreenConfigForTab } from '../config';
 import { useNavigation } from '../contexts';
-import { Tabs } from '../components/ui';
+import { Tabs, PaginationEnabledContext } from '../components/ui';
 
 import { ServiceTypePage } from './ServiceTypePage';
 import { BaseRewardItemPage } from './BaseRewardItemPage';
@@ -59,7 +59,10 @@ export function ScreenWelfarePage() {
         </div>
       </div>
       
-      {renderContent()}
+      {/* 制度画面はマスタ件数が限られるためページネーション無効（全件表示） */}
+      <PaginationEnabledContext.Provider value={false}>
+        {renderContent()}
+      </PaginationEnabledContext.Provider>
     </>
   );
 }

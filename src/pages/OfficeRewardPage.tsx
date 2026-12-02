@@ -8,27 +8,25 @@ import type { OfficeTableItem, ServiceTypeTableItem, OfficeServiceTypeSettingTab
 
 const B_TYPE_SERVICE_TYPE_ID = '11111111-0000-0000-0000-000000000001';
 
-// B型 体制届出項目のサービスコード定義
-const CODES = {
-  TARGET_WAGE_INSTRUCTOR: '521131', // 目標工賃達成指導員配置加算
-  VISUAL_HEARING_SUPPORT: '521171', // 視覚・聴覚言語障害者支援体制加算
-  MEAL_PROVISION: '521141',         // 食事提供体制加算
+// B型 体制届出項目の定義（令和6年度改定）
+// 各グループは排他選択（なし／いずれか1区分）。選択肢の名称は reward_items マスタから取得する。
+type NotificationGroup = { key: string; header: string; codes: string[] };
 
-  WELFARE_SPECIALIST_1: '521151',   // 福祉専門職員配置等加算(I)
-  WELFARE_SPECIALIST_2: '521152',   // 福祉専門職員配置等加算(II)
-  WELFARE_SPECIALIST_3: '521153',   // 福祉専門職員配置等加算(III)
+const NOTIFICATION_GROUPS: NotificationGroup[] = [
+  { key: 'target_wage_instructor', header: '目標工賃達成指導員配置加算', codes: ['521131', '521132', '521133', '521134', '521135'] },
+  { key: 'target_wage_achievement', header: '目標工賃達成加算', codes: ['521136'] },
+  { key: 'welfare_specialist', header: '福祉専門職員配置等加算', codes: ['521151', '521152', '521153'] },
+  { key: 'severe_support', header: '重度者支援体制加算', codes: ['521161', '521163', '521164', '521165', '521166', '521162', '521167', '521168', '521169', '521170'] },
+  { key: 'visual_hearing_support', header: '視覚・聴覚言語障害者支援体制加算', codes: ['521172', '521171'] },
+  { key: 'higher_brain_support', header: '高次脳機能障害者支援体制加算', codes: ['521173'] },
+  { key: 'peer_support', header: 'ピアサポート実施加算', codes: ['521174'] },
+  { key: 'treatment_improvement', header: '福祉・介護職員等処遇改善加算', codes: ['521181', '521182', '521183', '521184'] },
+  { key: 'meal_provision', header: '食事提供体制加算', codes: ['521141'] },
+  { key: 'transport_type', header: '送迎加算', codes: ['521111', '521112', '521113', '521114'] },
+  { key: 'community_collaboration', header: '地域協働加算', codes: ['521291'] },
+];
 
-  SEVERE_SUPPORT_1: '521161',       // 重度者支援体制加算(I)
-  SEVERE_SUPPORT_2: '521162',       // 重度者支援体制加算(II)
-
-  TREATMENT_IMPROVEMENT_1: '521181', // 福祉・介護職員等処遇改善加算(I)
-  TREATMENT_IMPROVEMENT_2: '521182', // 福祉・介護職員等処遇改善加算(II)
-
-  TRANSPORT_ONE_WAY: '521111',       // 送迎加算(片道)
-  TRANSPORT_SAME_SITE: '521112',     // 送迎加算(同一敷地内等)
-} as const;
-
-const MANAGED_B_TYPE_CODES = new Set<string>(Object.values(CODES));
+const MANAGED_B_TYPE_CODES = new Set<string>(NOTIFICATION_GROUPS.flatMap(g => g.codes));
 
 export type OfficeRewardHistoryItem = {
   id: string; // summary_id (UUID or NEW-xxx)
@@ -36,15 +34,8 @@ export type OfficeRewardHistoryItem = {
   service_type_id: string;
   valid_from: string;
   valid_to: string | null;
-  // 単独適用項目（チェックボックス）
-  target_wage_instructor: boolean;
-  visual_hearing_support: boolean;
-  meal_provision: boolean;
-  // 排他適用項目（プルダウン：空文字＝なし、または該当サービスコード）
-  welfare_specialist: string;
-  severe_support: string;
-  treatment_improvement: string;
-  transport_type: string;
+  // 届出グループごとの選択サービスコード（キー: NotificationGroup.key、値: 空文字＝なし）
+  [groupKey: string]: any;
   // 画面上の管理列に含まれない項目IDの保持用（B型以外の支援種別や減算等を破壊しないため）
   preservedOtherRewardItemIds: string[];
 };
@@ -68,29 +59,16 @@ type RewardItemMinimal = {
   item_category: string;
 };
 
-const WELFARE_SPECIALIST_OPTIONS = [
+/** マスタ名称からグループ名を除いた区分ラベルを生成（例: 送迎加算(I)(同一敷地内等) → (I)(同一敷地内等)） */
+const buildOptions = (group: NotificationGroup, items: RewardItemMinimal[]) => [
   { value: '', label: 'なし' },
-  { value: CODES.WELFARE_SPECIALIST_1, label: '加算(I)' },
-  { value: CODES.WELFARE_SPECIALIST_2, label: '加算(II)' },
-  { value: CODES.WELFARE_SPECIALIST_3, label: '加算(III)' },
-];
-
-const SEVERE_SUPPORT_OPTIONS = [
-  { value: '', label: 'なし' },
-  { value: CODES.SEVERE_SUPPORT_1, label: '加算(I)' },
-  { value: CODES.SEVERE_SUPPORT_2, label: '加算(II)' },
-];
-
-const TREATMENT_IMPROVEMENT_OPTIONS = [
-  { value: '', label: 'なし' },
-  { value: CODES.TREATMENT_IMPROVEMENT_1, label: '加算(I)' },
-  { value: CODES.TREATMENT_IMPROVEMENT_2, label: '加算(II)' },
-];
-
-const TRANSPORT_OPTIONS = [
-  { value: '', label: 'なし' },
-  { value: CODES.TRANSPORT_ONE_WAY, label: '片道' },
-  { value: CODES.TRANSPORT_SAME_SITE, label: '同一敷地内等' },
+  ...group.codes
+    .map(code => items.find(ri => ri.service_type_id === B_TYPE_SERVICE_TYPE_ID && ri.code === code))
+    .filter((ri): ri is RewardItemMinimal => Boolean(ri))
+    .map(ri => {
+      const suffix = ri.name.startsWith(group.header) ? ri.name.slice(group.header.length).trim() : ri.name;
+      return { value: ri.code, label: suffix || '届出あり' };
+    }),
 ];
 
 const isBTypeId = (serviceTypeId: string, serviceTypes?: ServiceTypeTableItem[]): boolean => {
@@ -228,22 +206,10 @@ export function OfficeRewardPage() {
             }
           });
 
-          const welfareSpecialist =
-            selectedCodes.has(CODES.WELFARE_SPECIALIST_1) ? CODES.WELFARE_SPECIALIST_1 :
-            selectedCodes.has(CODES.WELFARE_SPECIALIST_2) ? CODES.WELFARE_SPECIALIST_2 :
-            selectedCodes.has(CODES.WELFARE_SPECIALIST_3) ? CODES.WELFARE_SPECIALIST_3 : '';
-
-          const severeSupport =
-            selectedCodes.has(CODES.SEVERE_SUPPORT_1) ? CODES.SEVERE_SUPPORT_1 :
-            selectedCodes.has(CODES.SEVERE_SUPPORT_2) ? CODES.SEVERE_SUPPORT_2 : '';
-
-          const treatmentImprovement =
-            selectedCodes.has(CODES.TREATMENT_IMPROVEMENT_1) ? CODES.TREATMENT_IMPROVEMENT_1 :
-            selectedCodes.has(CODES.TREATMENT_IMPROVEMENT_2) ? CODES.TREATMENT_IMPROVEMENT_2 : '';
-
-          const transportType =
-            selectedCodes.has(CODES.TRANSPORT_ONE_WAY) ? CODES.TRANSPORT_ONE_WAY :
-            selectedCodes.has(CODES.TRANSPORT_SAME_SITE) ? CODES.TRANSPORT_SAME_SITE : '';
+          const groupSelections: Record<string, string> = {};
+          NOTIFICATION_GROUPS.forEach(g => {
+            groupSelections[g.key] = g.codes.find(code => selectedCodes.has(code)) || '';
+          });
 
           return {
             id: s.id,
@@ -251,13 +217,7 @@ export function OfficeRewardPage() {
             service_type_id: s.service_type_id,
             valid_from: s.valid_from || getCurrentJSTDateOnly(),
             valid_to: s.valid_to || null,
-            target_wage_instructor: selectedCodes.has(CODES.TARGET_WAGE_INSTRUCTOR),
-            visual_hearing_support: selectedCodes.has(CODES.VISUAL_HEARING_SUPPORT),
-            meal_provision: selectedCodes.has(CODES.MEAL_PROVISION),
-            welfare_specialist: welfareSpecialist,
-            severe_support: severeSupport,
-            treatment_improvement: treatmentImprovement,
-            transport_type: transportType,
+            ...groupSelections,
             preservedOtherRewardItemIds: preservedOtherIds,
           };
         });
@@ -310,13 +270,7 @@ export function OfficeRewardPage() {
       service_type_id: parent.service_type_id,
       valid_from: defaultStart,
       valid_to: null,
-      target_wage_instructor: latest?.target_wage_instructor ?? false,
-      visual_hearing_support: latest?.visual_hearing_support ?? false,
-      meal_provision: latest?.meal_provision ?? false,
-      welfare_specialist: latest?.welfare_specialist ?? '',
-      severe_support: latest?.severe_support ?? '',
-      treatment_improvement: latest?.treatment_improvement ?? '',
-      transport_type: latest?.transport_type ?? '',
+      ...Object.fromEntries(NOTIFICATION_GROUPS.map(g => [g.key, latest?.[g.key] ?? ''])),
       preservedOtherRewardItemIds: latest?.preservedOtherRewardItemIds ? [...latest.preservedOtherRewardItemIds] : [],
     };
   };
@@ -369,101 +323,26 @@ export function OfficeRewardPage() {
         style: { width: '140px' },
         render: (subItem: OfficeRewardHistoryItem) => subItem.valid_to || '-',
       },
-      {
-        key: 'target_wage_instructor',
-        header: '目標工賃達成指導員配置加算',
-        rowType: 'sub',
-        sortable: false,
-        editable: isEditableBTypeRow,
-        inputType: 'checkbox',
-        style: { textAlign: 'center', minWidth: '120px' },
-        render: (subItem: OfficeRewardHistoryItem) =>
-          isEditableBTypeRow(subItem) ? (subItem.target_wage_instructor ? '○' : '-') : '-',
-      },
-      {
-        key: 'welfare_specialist',
-        header: '福祉専門職員配置等加算',
-        rowType: 'sub',
-        sortable: false,
-        editable: isEditableBTypeRow,
-        inputType: 'select',
-        options: WELFARE_SPECIALIST_OPTIONS,
-        style: { minWidth: '130px' },
-        render: (subItem: OfficeRewardHistoryItem) => {
-          if (!isEditableBTypeRow(subItem)) return '-';
-          const found = WELFARE_SPECIALIST_OPTIONS.find(o => o.value === subItem.welfare_specialist);
-          return found ? found.label : 'なし';
-        },
-      },
-      {
-        key: 'severe_support',
-        header: '重度者支援体制加算',
-        rowType: 'sub',
-        sortable: false,
-        editable: isEditableBTypeRow,
-        inputType: 'select',
-        options: SEVERE_SUPPORT_OPTIONS,
-        style: { minWidth: '120px' },
-        render: (subItem: OfficeRewardHistoryItem) => {
-          if (!isEditableBTypeRow(subItem)) return '-';
-          const found = SEVERE_SUPPORT_OPTIONS.find(o => o.value === subItem.severe_support);
-          return found ? found.label : 'なし';
-        },
-      },
-      {
-        key: 'visual_hearing_support',
-        header: '視覚・聴覚言語障害者支援体制加算',
-        rowType: 'sub',
-        sortable: false,
-        editable: isEditableBTypeRow,
-        inputType: 'checkbox',
-        style: { textAlign: 'center', minWidth: '130px' },
-        render: (subItem: OfficeRewardHistoryItem) =>
-          isEditableBTypeRow(subItem) ? (subItem.visual_hearing_support ? '○' : '-') : '-',
-      },
-      {
-        key: 'treatment_improvement',
-        header: '処遇改善加算',
-        rowType: 'sub',
-        sortable: false,
-        editable: isEditableBTypeRow,
-        inputType: 'select',
-        options: TREATMENT_IMPROVEMENT_OPTIONS,
-        style: { minWidth: '120px' },
-        render: (subItem: OfficeRewardHistoryItem) => {
-          if (!isEditableBTypeRow(subItem)) return '-';
-          const found = TREATMENT_IMPROVEMENT_OPTIONS.find(o => o.value === subItem.treatment_improvement);
-          return found ? found.label : 'なし';
-        },
-      },
-      {
-        key: 'meal_provision',
-        header: '食事提供体制加算',
-        rowType: 'sub',
-        sortable: false,
-        editable: isEditableBTypeRow,
-        inputType: 'checkbox',
-        style: { textAlign: 'center', minWidth: '110px' },
-        render: (subItem: OfficeRewardHistoryItem) =>
-          isEditableBTypeRow(subItem) ? (subItem.meal_provision ? '○' : '-') : '-',
-      },
-      {
-        key: 'transport_type',
-        header: '送迎加算',
-        rowType: 'sub',
-        sortable: false,
-        editable: isEditableBTypeRow,
-        inputType: 'select',
-        options: TRANSPORT_OPTIONS,
-        style: { minWidth: '130px' },
-        render: (subItem: OfficeRewardHistoryItem) => {
-          if (!isEditableBTypeRow(subItem)) return '-';
-          const found = TRANSPORT_OPTIONS.find(o => o.value === subItem.transport_type);
-          return found ? found.label : 'なし';
-        },
-      },
+      ...NOTIFICATION_GROUPS.map(group => {
+        const options = buildOptions(group, rewardItems);
+        return {
+          key: group.key,
+          header: group.header,
+          rowType: 'sub',
+          sortable: false,
+          editable: isEditableBTypeRow,
+          inputType: 'select',
+          options,
+          style: { minWidth: '130px' },
+          render: (subItem: OfficeRewardHistoryItem) => {
+            if (!isEditableBTypeRow(subItem)) return '-';
+            const found = options.find(o => o.value === subItem[group.key]);
+            return found ? found.label : 'なし';
+          },
+        } as Column<any>;
+      }),
     ];
-  }, [serviceTypes]);
+  }, [serviceTypes, rewardItems]);
 
   const handleBatchSave = async (drafts: OfficeServiceTypeRewardGroup[], deletedIds: string[]) => {
     try {
@@ -531,13 +410,10 @@ export function OfficeRewardPage() {
               if (id) selectedIds.add(id);
             };
 
-            if (reward.target_wage_instructor) addCodeIfPresent(CODES.TARGET_WAGE_INSTRUCTOR);
-            if (reward.visual_hearing_support) addCodeIfPresent(CODES.VISUAL_HEARING_SUPPORT);
-            if (reward.meal_provision) addCodeIfPresent(CODES.MEAL_PROVISION);
-            if (reward.welfare_specialist) addCodeIfPresent(reward.welfare_specialist);
-            if (reward.severe_support) addCodeIfPresent(reward.severe_support);
-            if (reward.treatment_improvement) addCodeIfPresent(reward.treatment_improvement);
-            if (reward.transport_type) addCodeIfPresent(reward.transport_type);
+            NOTIFICATION_GROUPS.forEach(g => {
+              const code = reward[g.key];
+              if (code && g.codes.includes(code)) addCodeIfPresent(code);
+            });
           }
 
           // 2c. 詳細テーブルの同期

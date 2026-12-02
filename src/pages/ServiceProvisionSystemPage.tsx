@@ -77,7 +77,9 @@ export function ServiceProvisionSystemPage() {
                       {annualRow.annualCompliantTierName}
                     </td>
                     <td style={{ textAlign: 'center' }}>○</td>
-                    <td style={{ textAlign: 'center' }}>正常</td>
+                    <td style={{ textAlign: 'center' }}>
+                      {annualRow.hasCapacityExcess ? '超過あり' : '正常'}
+                    </td>
                   </tr>
 
                   {/* 各月明細行 */}
@@ -106,7 +108,7 @@ export function ServiceProvisionSystemPage() {
                         <td style={{ textAlign: 'center' }}>
                           {monthRow.hasFullTimeDirectCare ? '○' : '×'}
                         </td>
-                        <td style={{ textAlign: 'center' }}>
+                        <td style={{ textAlign: 'center' }} title={monthRow.capacityExcessReason}>
                           {monthRow.capacityExcessStatus === 'normal' ? '正常' : '超過減算'}
                         </td>
                       </tr>

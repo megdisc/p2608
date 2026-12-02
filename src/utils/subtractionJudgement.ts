@@ -86,15 +86,65 @@ const judgement = (code: string, scope: 'month' | 'dates', reason: string, dates
 // 1. 定員超過利用減算（自動判定）
 // =====================================================================
 
+/** 事業所×支援種別ごとの利用定員履歴（office_service_type_settings 相当） */
+export type ServiceTypeCapacityPeriod = {
+  office_id?: string | null;
+  service_type_id?: string | null;
+  capacity: number;
+  valid_from?: string | null; // 'YYYY-MM-DD'
+  valid_to?: string | null;   // 'YYYY-MM-DD' | null
+  is_deleted?: boolean | null;
+};
+
+/** 指定日（YYYY-MM-DD）時点で有効な支援種別定員を履歴から解決する（該当なしは 0） */
+export function resolveCapacityForDate(
+  periods: ServiceTypeCapacityPeriod[],
+  targetDate: string,
+  officeId?: string,
+  serviceTypeId?: string
+): number {
+  const matched = periods
+    .filter(p => !p.is_deleted && Number(p.capacity) > 0)
+    .filter(p => !officeId || p.office_id === officeId)
+    .filter(p => !serviceTypeId || p.service_type_id === serviceTypeId)
+    .filter(p => (!p.valid_from || p.valid_from <= targetDate) && (!p.valid_to || p.valid_to >= targetDate))
+    .sort((a, b) => String(a.valid_from || '').localeCompare(String(b.valid_from || '')));
+  if (matched.length === 0) return 0;
+  return Number(matched[matched.length - 1].capacity) || 0;
+}
+
+/** 指定月（YYYY-MM）時点で有効な最新の支援種別定員を履歴から解決する（該当なしは 0） */
+export function resolveCapacityForMonth(
+  periods: ServiceTypeCapacityPeriod[],
+  targetMonth: string,
+  officeId?: string,
+  serviceTypeId?: string
+): number {
+  const monthStart = `${targetMonth}-01`;
+  const nextMonthStart = `${addMonths(targetMonth, 1)}-01`;
+  const matched = periods
+    .filter(p => !p.is_deleted && Number(p.capacity) > 0)
+    .filter(p => !officeId || p.office_id === officeId)
+    .filter(p => !serviceTypeId || p.service_type_id === serviceTypeId)
+    .filter(p => (!p.valid_from || p.valid_from < nextMonthStart) && (!p.valid_to || p.valid_to >= monthStart))
+    .sort((a, b) => String(a.valid_from || '').localeCompare(String(b.valid_from || '')));
+  if (matched.length === 0) return 0;
+  return Number(matched[matched.length - 1].capacity) || 0;
+}
+
 export type CapacityExcessInput = {
-  /** 利用定員 */
+  /** 利用定員（日別履歴未指定時のデフォルト） */
   capacity: number;
   /** 対象月の日別利用者数（YYYY-MM-DD → 人数） */
   dailyCounts: Record<string, number>;
+  /** 日別の利用定員（月途中で支援種別の定員が変更された場合に使用） */
+  capacityByDate?: Record<string, number>;
   /** 直近3か月（対象月を含む）の延べ利用者数 */
   last3MonthsTotalUsers?: number;
   /** 直近3か月（対象月を含む）の開所日数 */
   last3MonthsOpenDays?: number;
+  /** 直近3か月（対象月を含む）の受入上限延べ人数（期間中に定員変更がある場合に直接指定） */
+  last3MonthsCapacityLimit?: number;
 };
 
 /** 1日あたりの受入上限人数（これを超えると当該日が減算） */
@@ -108,26 +158,121 @@ export const threeMonthCapacityLimit = (capacity: number, openDays: number): num
   capacity <= 11 ? (capacity + 3) * openDays : Math.floor(capacity * 1.25 * openDays);
 
 export function judgeCapacityExcess(input: CapacityExcessInput): SubtractionJudgement | null {
-  const { capacity, dailyCounts, last3MonthsTotalUsers, last3MonthsOpenDays } = input;
-  if (!capacity || capacity <= 0) return null;
+  const {
+    capacity,
+    dailyCounts,
+    capacityByDate,
+    last3MonthsTotalUsers,
+    last3MonthsOpenDays,
+    last3MonthsCapacityLimit,
+  } = input;
 
   // 直近3か月の平均で超過 → 当該月の全利用者・全日が減算
-  if (last3MonthsTotalUsers !== undefined && last3MonthsOpenDays && last3MonthsOpenDays > 0) {
-    if (last3MonthsTotalUsers > threeMonthCapacityLimit(capacity, last3MonthsOpenDays)) {
+  if (last3MonthsTotalUsers !== undefined) {
+    const limit3m =
+      last3MonthsCapacityLimit !== undefined && last3MonthsCapacityLimit > 0
+        ? last3MonthsCapacityLimit
+        : last3MonthsOpenDays && last3MonthsOpenDays > 0 && capacity > 0
+          ? threeMonthCapacityLimit(capacity, last3MonthsOpenDays)
+          : 0;
+    if (limit3m > 0 && last3MonthsTotalUsers > limit3m) {
       return judgement(SUBTRACTION_CODES.CAPACITY_EXCESS, 'month', '直近3か月の延べ利用者数が受入上限を超過');
     }
   }
 
-  // 1日単位の超過 → 当該日の全利用者が減算
-  const limit = dailyCapacityLimit(capacity);
-  const excessDates = Object.entries(dailyCounts)
-    .filter(([, count]) => count > limit)
-    .map(([date]) => date)
-    .sort();
+  // 1日単位の超過 → 当該日の全利用者が減算（月途中の定員変更時は日別定員で判定）
+  const excessDates: string[] = [];
+  const excessLimits = new Set<number>();
+  Object.entries(dailyCounts).forEach(([date, count]) => {
+    const dayCap = capacityByDate?.[date] ?? capacity;
+    if (!dayCap || dayCap <= 0) return;
+    const limit = dailyCapacityLimit(dayCap);
+    if (count > limit) {
+      excessDates.push(date);
+      excessLimits.add(limit);
+    }
+  });
+  excessDates.sort();
+
   if (excessDates.length > 0) {
-    return judgement(SUBTRACTION_CODES.CAPACITY_EXCESS, 'dates', `1日の利用者数が上限(${limit}人)を超過`, excessDates);
+    const limitLabel =
+      excessLimits.size === 1 ? `${Array.from(excessLimits)[0]}人` : '日別上限';
+    return judgement(SUBTRACTION_CODES.CAPACITY_EXCESS, 'dates', `1日の利用者数が上限(${limitLabel})を超過`, excessDates);
   }
   return null;
+}
+
+/**
+ * 支援種別ごとの定員履歴と日別利用者数（対象月＋前2か月分）から定員超過を判定する
+ */
+export function judgeServiceTypeCapacityExcess(params: {
+  periods: ServiceTypeCapacityPeriod[];
+  targetMonth: string; // 'YYYY-MM'
+  officeId?: string;
+  serviceTypeId?: string;
+  /** 日別利用者数（YYYY-MM-DD → 人数）。対象月および前2か月分を含めること */
+  allDailyCounts: Record<string, number>;
+  /** 履歴未登録時のフォールバック定員（0 の場合は判定しない） */
+  fallbackCapacity?: number;
+}): SubtractionJudgement | null {
+  const { periods, targetMonth, officeId, serviceTypeId, allDailyCounts, fallbackCapacity = 0 } = params;
+  const monthCapacity = resolveCapacityForMonth(periods, targetMonth, officeId, serviceTypeId) || fallbackCapacity;
+
+  const targetMonths3 = new Set([
+    addMonths(targetMonth, -2),
+    addMonths(targetMonth, -1),
+    targetMonth,
+  ]);
+
+  const dailyCounts: Record<string, number> = {};
+  const capacityByDate: Record<string, number> = {};
+  let last3MonthsTotalUsers = 0;
+  let last3MonthsOpenDays = 0;
+  let raw3mLimitSum = 0;
+  const distinct3mCapacities = new Set<number>();
+
+  Object.entries(allDailyCounts).forEach(([date, count]) => {
+    if (!date || count <= 0) return;
+    const month = toMonth(date);
+    const dayCap = resolveCapacityForDate(periods, date, officeId, serviceTypeId) || monthCapacity;
+
+    if (month === targetMonth) {
+      dailyCounts[date] = count;
+      if (dayCap > 0) capacityByDate[date] = dayCap;
+    }
+
+    if (targetMonths3.has(month)) {
+      last3MonthsTotalUsers += count;
+      last3MonthsOpenDays += 1;
+      if (dayCap > 0) {
+        distinct3mCapacities.add(dayCap);
+        raw3mLimitSum += dayCap <= 11 ? dayCap + 3 : dayCap * 1.25;
+      }
+    }
+  });
+
+  if (monthCapacity <= 0 && Object.keys(capacityByDate).length === 0) {
+    return null;
+  }
+
+  let last3MonthsCapacityLimit: number | undefined;
+  if (last3MonthsOpenDays > 0 && distinct3mCapacities.size > 0) {
+    if (distinct3mCapacities.size === 1) {
+      const singleCap = Array.from(distinct3mCapacities)[0];
+      last3MonthsCapacityLimit = threeMonthCapacityLimit(singleCap, last3MonthsOpenDays);
+    } else {
+      last3MonthsCapacityLimit = Math.floor(raw3mLimitSum);
+    }
+  }
+
+  return judgeCapacityExcess({
+    capacity: monthCapacity,
+    dailyCounts,
+    capacityByDate,
+    last3MonthsTotalUsers: last3MonthsOpenDays > 0 ? last3MonthsTotalUsers : undefined,
+    last3MonthsOpenDays: last3MonthsOpenDays > 0 ? last3MonthsOpenDays : undefined,
+    last3MonthsCapacityLimit,
+  });
 }
 
 // =====================================================================

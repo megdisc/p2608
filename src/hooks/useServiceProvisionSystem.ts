@@ -1,5 +1,12 @@
 import { useState, useCallback } from 'react';
 import { supabase } from '../lib';
+import {
+  judgeServiceTypeCapacityExcess,
+  resolveCapacityForMonth,
+  type ServiceTypeCapacityPeriod,
+} from '../utils/subtractionJudgement';
+
+const DEFAULT_SERVICE_TYPE_ID = '11111111-0000-0000-0000-000000000001'; // 就労継続支援B型
 
 export type MonthlyServiceProvisionSystemDetail = {
   month: string;              // '2026-04'
@@ -13,8 +20,9 @@ export type MonthlyServiceProvisionSystemDetail = {
   actualRatio: number;        // 実績人員配置比率 (○:1 の ○)
   compliantTierName: string;  // 適合人員配置基準区分 ('6:1配置' | '7.5:1配置' | '10:1配置' | '基準未満')
   hasFullTimeDirectCare: boolean; // 常勤直接処遇職員が1名以上配置されているか
-  capacity: number;           // 利用定員
+  capacity: number;           // 利用定員（当該支援種別・対象月時点）
   capacityExcessStatus: 'normal' | 'excess'; // 定員超過判定 ('normal': 正常, 'excess': 減算対象)
+  capacityExcessReason?: string; // 超過判定理由
   isConfirmed: boolean;       // 確定スナップショット済みか否か
 };
 
@@ -28,6 +36,7 @@ export type AnnualServiceProvisionSystemRow = {
   annualActualRatio: number;      // 年間実績人員配置比率
   annualCompliantTierName: string; // 年間適合人員配置基準区分
   capacity: number;
+  hasCapacityExcess: boolean;
   isConfirmed: boolean;
   monthlyDetails: MonthlyServiceProvisionSystemDetail[];
 };
@@ -50,7 +59,10 @@ const DEFAULT_KPI: ServiceProvisionSystemKpi = {
   capacity: 20,
 };
 
-export function useServiceProvisionSystem(officeId?: string) {
+export function useServiceProvisionSystem(
+  officeId?: string,
+  serviceTypeId: string = DEFAULT_SERVICE_TYPE_ID
+) {
   const [data, setData] = useState<AnnualServiceProvisionSystemRow[]>([]);
   const [kpi, setKpi] = useState<ServiceProvisionSystemKpi>(DEFAULT_KPI);
   const [loading, setLoading] = useState(false);
@@ -64,15 +76,22 @@ export function useServiceProvisionSystem(officeId?: string) {
       let staffQuery = supabase.from('office_staff_settings').select('staff_id, employment_type, weekly_working_hours, office_id');
       let rolesQuery = supabase.from('staff_roles').select('code, name, is_direct_care');
       let officesQuery = supabase.from('offices').select('id, standard_weekly_hours');
-      let detailsQuery = supabase.from('office_service_type_setting_details').select('office_id, capacity');
-      let snapshotQuery = supabase.from('service_provision_system_snapshot').select('*');
+      let capacityQuery = supabase
+        .from('office_service_type_settings')
+        .select('office_id, service_type_id, capacity, valid_from, valid_to, is_deleted')
+        .eq('service_type_id', serviceTypeId);
+      let snapshotQuery = supabase
+        .from('service_provision_system_snapshot')
+        .select('*')
+        .eq('service_type_id', serviceTypeId);
 
-      if (officeId && officeId !== 'all') {
+      const isSingleOffice = Boolean(officeId && officeId !== 'all');
+      if (isSingleOffice && officeId) {
         workQuery = workQuery.eq('office_id', officeId);
         attQuery = attQuery.eq('office_id', officeId);
         staffQuery = staffQuery.eq('office_id', officeId);
         officesQuery = officesQuery.eq('id', officeId);
-        detailsQuery = detailsQuery.eq('office_id', officeId);
+        capacityQuery = capacityQuery.eq('office_id', officeId);
         snapshotQuery = snapshotQuery.eq('office_id', officeId);
       }
 
@@ -82,7 +101,7 @@ export function useServiceProvisionSystem(officeId?: string) {
         { data: staffList, error: staffError },
         { data: roleList, error: rolesError },
         { data: officeList, error: officeError },
-        { data: settingDetails, error: detailsError },
+        { data: capacitySettings, error: capacityError },
         { data: snapshots, error: snapshotError },
       ] = await Promise.all([
         workQuery,
@@ -90,7 +109,7 @@ export function useServiceProvisionSystem(officeId?: string) {
         staffQuery,
         rolesQuery,
         officesQuery,
-        detailsQuery,
+        capacityQuery,
         snapshotQuery,
       ]);
 
@@ -99,7 +118,7 @@ export function useServiceProvisionSystem(officeId?: string) {
       if (staffError) console.warn('staff error:', staffError);
       if (rolesError) console.warn('staff_roles error:', rolesError);
       if (officeError) console.warn('offices error:', officeError);
-      if (detailsError) console.warn('office_service_type_setting_details error:', detailsError);
+      if (capacityError) console.warn('office_service_type_settings error:', capacityError);
       if (snapshotError) console.warn('service_provision_system_snapshot error:', snapshotError);
 
       const staffMap = new Map((staffList || []).map((s: { staff_id: string; employment_type?: string; weekly_working_hours?: number }) => [s.staff_id, s]));
@@ -114,8 +133,62 @@ export function useServiceProvisionSystem(officeId?: string) {
       directCareRoles.add('vocational_instructor');
       directCareRoles.add('life_supporter');
 
-      const officeSetting = (settingDetails || [])[0] as { capacity?: number } | undefined;
-      const capacity = Number(officeSetting?.capacity) || 20;
+      // 支援種別ごとの定員履歴一覧（論理削除除外）
+      const capacityPeriods: ServiceTypeCapacityPeriod[] = (capacitySettings || [])
+        .filter((r: any) => !r.is_deleted && Number(r.capacity) > 0)
+        .map((r: any) => ({
+          office_id: r.office_id,
+          service_type_id: r.service_type_id,
+          capacity: Number(r.capacity),
+          valid_from: r.valid_from,
+          valid_to: r.valid_to,
+          is_deleted: r.is_deleted,
+        }));
+
+      const fallbackCapacity = capacityPeriods.length > 0
+        ? [...capacityPeriods].sort((a, b) => String(b.valid_from || '').localeCompare(String(a.valid_from || '')))[0].capacity
+        : 20;
+
+      // 指定月の利用定員（単一事業所は履歴解決、全事業所は対象月に有効な各事業所の定員合計）
+      const resolveMonthCapacity = (monthStr: string): number => {
+        if (isSingleOffice && officeId) {
+          return resolveCapacityForMonth(capacityPeriods, monthStr, officeId, serviceTypeId) || fallbackCapacity;
+        }
+        const officeIds = new Set(capacityPeriods.map(p => p.office_id).filter(Boolean) as string[]);
+        let total = 0;
+        officeIds.forEach(oid => {
+          total += resolveCapacityForMonth(capacityPeriods, monthStr, oid, serviceTypeId);
+        });
+        return total > 0 ? total : fallbackCapacity;
+      };
+
+      // 事業所別の日別ユニーク利用者数マップ（全期間・直近3か月判定用）
+      const dailyMembersByOffice = new Map<string, Map<string, Set<string>>>();
+      (workRecords || []).forEach((r: any) => {
+        if (!r.target_period || !(Number(r.work_time) > 0) || !r.member_id) return;
+        const oid = String(r.office_id || (isSingleOffice ? officeId : '') || '__default__');
+        const date = String(r.target_period).substring(0, 10);
+        let dateMap = dailyMembersByOffice.get(oid);
+        if (!dateMap) {
+          dateMap = new Map<string, Set<string>>();
+          dailyMembersByOffice.set(oid, dateMap);
+        }
+        let members = dateMap.get(date);
+        if (!members) {
+          members = new Set<string>();
+          dateMap.set(date, members);
+        }
+        members.add(String(r.member_id));
+      });
+
+      const dailyCountsByOffice = new Map<string, Record<string, number>>();
+      dailyMembersByOffice.forEach((dateMap, oid) => {
+        const counts: Record<string, number> = {};
+        dateMap.forEach((members, date) => {
+          counts[date] = members.size;
+        });
+        dailyCountsByOffice.set(oid, counts);
+      });
 
       const currentOffice = (officeList || [])[0] as { standard_weekly_hours?: number } | undefined;
       const standardWeeklyHours = Number(currentOffice?.standard_weekly_hours) || 40.0;
@@ -151,9 +224,10 @@ export function useServiceProvisionSystem(officeId?: string) {
           const actualYear = m >= 4 ? Number(year) : Number(year) + 1;
           const monthStr = `${actualYear}-${m.toString().padStart(2, '0')}`;
           const monthLabel = `${actualYear}年${m.toString().padStart(2, '0')}月`;
+          const monthCapacity = resolveMonthCapacity(monthStr);
 
-          // 1. 確定スナップショットが存在する場合はそれを正本として採用
-          const snap = snapshotMap.get(monthStr);
+          // 1. 確定スナップショットが存在する場合はそれを正本として採用（単一事業所時）
+          const snap = isSingleOffice ? snapshotMap.get(monthStr) : undefined;
           if (snap && snap.status === 'confirmed') {
             monthlyDetails.push({
               month: monthStr,
@@ -167,7 +241,7 @@ export function useServiceProvisionSystem(officeId?: string) {
               actualRatio: Number(snap.actual_staffing_ratio) || 0,
               compliantTierName: snap.determined_staffing_ratio || '7.5:1配置',
               hasFullTimeDirectCare: snap.has_full_time_direct_care ?? true,
-              capacity: Number(snap.capacity) || capacity,
+              capacity: Number(snap.capacity) || monthCapacity,
               capacityExcessStatus: snap.is_capacity_excess ? 'excess' : 'normal',
               isConfirmed: true,
             });
@@ -245,7 +319,43 @@ export function useServiceProvisionSystem(officeId?: string) {
             compliantTierName = '10:1配置';
           }
 
-          const capacityExcessStatus: 'normal' | 'excess' = (avgMembersPerDay > capacity * 1.15) ? 'excess' : 'normal';
+          // 公定基準に基づく支援種別ごとの定員超過判定（1日150%超／直近3か月125%超・定員履歴対応）
+          let capacityExcessStatus: 'normal' | 'excess' = 'normal';
+          let capacityExcessReason: string | undefined;
+          if (isSingleOffice && officeId) {
+            const allDailyCounts = dailyCountsByOffice.get(officeId) || {};
+            const judged = judgeServiceTypeCapacityExcess({
+              periods: capacityPeriods,
+              targetMonth: monthStr,
+              officeId,
+              serviceTypeId,
+              allDailyCounts,
+              fallbackCapacity: monthCapacity,
+            });
+            if (judged) {
+              capacityExcessStatus = 'excess';
+              capacityExcessReason = judged.reason;
+            }
+          } else {
+            const reasons: string[] = [];
+            dailyCountsByOffice.forEach((allDailyCounts, oid) => {
+              const judged = judgeServiceTypeCapacityExcess({
+                periods: capacityPeriods,
+                targetMonth: monthStr,
+                officeId: oid === '__default__' ? undefined : oid,
+                serviceTypeId,
+                allDailyCounts,
+                fallbackCapacity,
+              });
+              if (judged) {
+                capacityExcessStatus = 'excess';
+                reasons.push(judged.reason);
+              }
+            });
+            if (reasons.length > 0) {
+              capacityExcessReason = Array.from(new Set(reasons)).join(' / ');
+            }
+          }
 
           monthlyDetails.push({
             month: monthStr,
@@ -259,8 +369,9 @@ export function useServiceProvisionSystem(officeId?: string) {
             actualRatio,
             compliantTierName,
             hasFullTimeDirectCare,
-            capacity,
+            capacity: monthCapacity,
             capacityExcessStatus,
+            capacityExcessReason,
             isConfirmed: false,
           });
         }
@@ -287,6 +398,10 @@ export function useServiceProvisionSystem(officeId?: string) {
         }
 
         const isAllConfirmed = activeMonths.length > 0 && activeMonths.every(d => d.isConfirmed);
+        const annualCapacity =
+          (activeMonths.length > 0 ? activeMonths[activeMonths.length - 1].capacity : monthlyDetails[monthlyDetails.length - 1]?.capacity) ||
+          fallbackCapacity;
+        const hasCapacityExcess = monthlyDetails.some(d => d.capacityExcessStatus === 'excess');
 
         return {
           year,
@@ -297,7 +412,8 @@ export function useServiceProvisionSystem(officeId?: string) {
           annualDirectCareFte,
           annualActualRatio,
           annualCompliantTierName,
-          capacity,
+          capacity: annualCapacity,
+          hasCapacityExcess,
           isConfirmed: isAllConfirmed,
           monthlyDetails,
         };
@@ -316,6 +432,7 @@ export function useServiceProvisionSystem(officeId?: string) {
         : (latestRow ? Math.round(latestRow.annualAvgMembersPerDay * 10) / 10 : 19.5);
 
       const latestTier = latestMonth ? latestMonth.compliantTierName : '7.5:1配置';
+      const latestCapacity = latestMonth?.capacity || latestRow?.capacity || fallbackCapacity;
 
       setKpi({
         reportedStaffingRatio: latestTier,
@@ -323,7 +440,7 @@ export function useServiceProvisionSystem(officeId?: string) {
         latestMonthFte: latestMonth ? latestMonth.directCareFte : 2.8,
         latestMonthRatio: latestMonth ? latestMonth.actualRatio : 7.1,
         latestCompliantTier: latestTier,
-        capacity,
+        capacity: latestCapacity,
       });
     } catch (err) {
       console.error('Error fetching service provision system summary:', err);
@@ -331,7 +448,7 @@ export function useServiceProvisionSystem(officeId?: string) {
     } finally {
       setLoading(false);
     }
-  }, [officeId]);
+  }, [officeId, serviceTypeId]);
 
   // 月次確定（スナップショット保存）処理
   const confirmMonth = useCallback(async (monthDetail: MonthlyServiceProvisionSystemDetail, targetOfficeId?: string) => {
@@ -339,7 +456,6 @@ export function useServiceProvisionSystem(officeId?: string) {
       const oid = targetOfficeId || officeId;
       if (!oid || oid === 'all') throw new Error('確定対象の事業所を選択してください');
 
-      const serviceTypeId = '11111111-0000-0000-0000-000000000001'; // 就労継続支援B型
       const year = monthDetail.month.slice(0, 4);
 
       const payload = {
@@ -373,7 +489,7 @@ export function useServiceProvisionSystem(officeId?: string) {
       console.error('Error confirming service provision system month:', err);
       throw err;
     }
-  }, [officeId, kpi.previousYearAvgMembers, fetchSummary]);
+  }, [officeId, serviceTypeId, kpi.previousYearAvgMembers, fetchSummary]);
 
   return {
     data,

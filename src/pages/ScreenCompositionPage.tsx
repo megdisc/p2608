@@ -389,12 +389,13 @@ export function ScreenCompositionPage() {
       physicalName: 'office_service_type_setting_summaries',
       tableType: '従属マスタ',
       logicalName: '事業所支援種別割当概要',
-      description: '事業所が指定を受けて実施する支援種別セットの適用期間・履歴管理（多機能型事業所等の年度・指定変更対応。「支援種別」タブで管理）',
+      description: '事業所×支援種別ごとの適用期間・定員履歴管理（多機能型事業所における支援種別別の独立した定員変更・指定変更対応。「支援種別」タブで管理）',
       columns: [
         { name: 'id', desc: '概要ID' },
         { name: 'office_id', desc: '事業所ID（FK -> offices.id）' },
-        { name: 'valid_from', desc: '適用開始日（指定・適用開始年月日）' },
-        { name: 'valid_to', desc: '適用終了日（指定・適用終了年月日。NULL: 継続中）' },
+        { name: 'service_type_id', desc: '支援種別ID（FK -> service_types.id。事業所×支援種別単位で独立して履歴管理）' },
+        { name: 'valid_from', desc: '適用開始日（指定・定員変更適用開始年月日）' },
+        { name: 'valid_to', desc: '適用終了日（指定・定員変更適用終了年月日。NULL: 継続中）' },
         { name: 'created_at', desc: '作成日時' },
         { name: 'updated_at', desc: '更新日時' }
       ]
@@ -1526,9 +1527,9 @@ export function ScreenCompositionPage() {
         { name: 'total_utilization', desc: '延べ利用人数（当月出席人日数合計）', status: 'added' },
         { name: 'avg_members_per_day', desc: '1日平均利用人数（当月延べ人数 ÷ 開所日数）', status: 'added' },
         { name: 'previous_year_avg_members', desc: '前年度1日平均利用人数（報酬告示の判定母数。前年度実績より自動算出）', status: 'added' },
-        { name: 'capacity', desc: '契約利用定員（人）', status: 'added' },
+        { name: 'capacity', desc: '契約利用定員（人。事業所×支援種別の定員履歴から対象月時点の値を解決）', status: 'added' },
         { name: 'capacity_tier_id', desc: '適用定員規模区分ID（FK -> capacity_tiers.id。自動判定）', status: 'added' },
-        { name: 'is_capacity_excess', desc: '定員超過減算該当フラグ（boolean。定員115%超過等による減算対象か否か）', status: 'added' },
+        { name: 'is_capacity_excess', desc: '定員超過減算該当フラグ（boolean。支援種別ごとの定員履歴に基づく公定基準：1日150%超・直近3か月125%超の超過判定）', status: 'added' },
         { name: 'direct_care_work_hours', desc: '直接処遇職員実労働時間合計（職業指導員・生活支援員の実働時間合計）', status: 'added' },
         { name: 'standard_monthly_hours', desc: '常勤月所定労働時間（就業規則上の常勤週労働時間から算出した当月基準時間）', status: 'added' },
         { name: 'direct_care_fte', desc: '直接処遇職員 常勤換算数（人。職業指導員＋生活支援員のFTE合計）', status: 'added' },

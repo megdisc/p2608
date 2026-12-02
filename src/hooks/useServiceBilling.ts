@@ -2,7 +2,13 @@ import { useState, useCallback, useEffect } from 'react';
 import { supabase } from '../lib';
 import { getCurrentJSTMonth, calculateRegionalUnitPrice } from '../utils';
 import { resolveRewardItemCategory } from '../constants';
-import { judgeSupportPlanSubtraction, DEFAULT_SUBTRACTION_RATES, type SupportPlanPeriod } from '../utils/subtractionJudgement';
+import {
+  judgeSupportPlanSubtraction,
+  resolveCapacityForMonth,
+  DEFAULT_SUBTRACTION_RATES,
+  type SupportPlanPeriod,
+  type ServiceTypeCapacityPeriod,
+} from '../utils/subtractionJudgement';
 import type { RegionalGradeTableItem, ServiceTypeTableItem } from '../types';
 
 /** 事業所の体制届出が算定要件となる利用者個別加算（日報入力分） */
@@ -261,7 +267,7 @@ export function useServiceBilling(selectedOfficeId: string | null, initialMonth?
         const [
           attendancesRes,
           certsRes,
-          _officeServiceTypeRes,
+          officeServiceTypeRes,
           officeRewardRes,
           _memberRewardRes,
           rewardItemsRes,
@@ -350,23 +356,22 @@ export function useServiceBilling(selectedOfficeId: string | null, initialMonth?
           priorTrialDatesByKey.set(key, list);
         });
 
-        // 事業所の利用定員（定員規模別加算の区分判定用）：提供体制スナップショット ＞ 支援種別設定
-        // 定員は事業所×支援種別ごとに有効期間付きで管理されるため、対象月に有効なB型の設定を採用
-        const { data: capacityRows } = await supabase
-          .from('office_service_type_settings')
-          .select('office_id, service_type_id, capacity, valid_from, valid_to, is_deleted')
-          .eq('service_type_id', '11111111-0000-0000-0000-000000000001');
+        // 事業所の利用定員（定員規模別加算の区分判定用）：支援種別ごとの有効期間付き履歴から対象月のB型定員を解決
+        const bTypeServiceTypeId = '11111111-0000-0000-0000-000000000001';
+        const capacityPeriods: ServiceTypeCapacityPeriod[] = (officeServiceTypeRes.data || []).map((r: any) => ({
+          office_id: r.office_id,
+          service_type_id: r.service_type_id,
+          capacity: Number(r.capacity) || 0,
+          valid_from: r.valid_from,
+          valid_to: r.valid_to,
+          is_deleted: r.is_deleted,
+        }));
         const capacityByOffice = new Map<string, number>();
-        [...(capacityRows || [])]
-          .filter((r: any) =>
-            !r.is_deleted &&
-            (!r.valid_from || r.valid_from < periodNextStartDate) &&
-            (!r.valid_to || r.valid_to >= periodStartDate)
-          )
-          .sort((a: any, b: any) => String(a.valid_from || '').localeCompare(String(b.valid_from || '')))
-          .forEach((r: any) => {
-            if (r.office_id && Number(r.capacity) > 0) capacityByOffice.set(r.office_id, Number(r.capacity));
-          });
+        const capacityOfficeIds = new Set(capacityPeriods.map(p => p.office_id).filter(Boolean) as string[]);
+        capacityOfficeIds.forEach(oid => {
+          const cap = resolveCapacityForMonth(capacityPeriods, monthStr, oid, bTypeServiceTypeId);
+          if (cap > 0) capacityByOffice.set(oid, cap);
+        });
 
         const certMap = buildActiveCertMap(certsRes.data || []);
         const rewardItemMap = new Map((rewardItemsRes.data || []).map(r => [r.id, r]));

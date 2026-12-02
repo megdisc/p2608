@@ -314,6 +314,7 @@ export type RegionalGradeTableItem = {
 export type OfficeServiceTypeSettingSummaryTableItem = {
   id?: string; // UUID
   office_id: string; // UUID
+  service_type_id?: string; // UUID
   valid_from: string;
   valid_to?: string | null;
   created_at?: string;

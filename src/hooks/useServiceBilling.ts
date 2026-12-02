@@ -2,6 +2,14 @@ import { useState, useCallback, useEffect } from 'react';
 import { supabase } from '../lib';
 import { getCurrentJSTMonth } from '../utils';
 import { resolveRewardItemCategory } from '../constants';
+import { judgeSupportPlanSubtraction, DEFAULT_SUBTRACTION_RATES, type SupportPlanPeriod } from '../utils/subtractionJudgement';
+
+/** 事業所の体制届出が算定要件となる利用者個別加算（日報入力分） */
+const NOTIFICATION_REQUIRED_MEMBER_CODES = new Set<string>([
+  '521251', // 社会生活支援特別加算
+  '521269', // 医療連携体制加算(VII)
+  '521291', // 地域協働加算
+]);
 import type { 
   ServiceBillingRow, 
   ServiceBillingSummary, 
@@ -245,6 +253,12 @@ export function useServiceBilling(selectedOfficeId: string | null, initialMonth?
 
         const certMap = buildActiveCertMap(certsRes.data || []);
         const rewardItemMap = new Map((rewardItemsRes.data || []).map(r => [r.id, r]));
+        // B型の加算・減算マスタ（サービスコード → 項目）
+        const bTypeItemByCode = new Map<string, any>(
+          (rewardItemsRes.data || [])
+            .filter((r: any) => r.service_type_id === '11111111-0000-0000-0000-000000000001')
+            .map((r: any) => [String(r.code || '').trim(), r])
+        );
         const supportPlansAvailable = !supportPlansRes.error;
         const allSupportPlans: any[] = supportPlansAvailable ? (supportPlansRes.data || []) : [];
 
@@ -393,21 +407,36 @@ export function useServiceBilling(selectedOfficeId: string | null, initialMonth?
             .map(code => officeRewards.find((item: any) => (item.code || '').trim() === code))
             .find((item: any) => item && Number(item.unit_value) > 0);
           const transportLimit = Number(transportItem?.monthly_limit_count) || 0;
-          const effectivePickupCount = transportItem
-            ? (transportLimit > 0 ? Math.min(pickupCount, transportLimit) : pickupCount)
-            : 0;
-          if (transportItem && effectivePickupCount > 0) {
-            const transportUnit = Number(transportItem.unit_value);
-            const pickupUnits = effectivePickupCount * transportUnit;
-            additionUnits += pickupUnits;
-            details.push({
-              rewardItemId: transportItem.id,
-              serviceCode: transportItem.code || '',
-              itemName: transportItem.name,
-              itemCategory: 'addition',
-              unitValue: transportUnit,
-              count: effectivePickupCount,
-              totalItemUnits: pickupUnits,
+          // 同一敷地内等の判定は日報の利用日ごとのフラグで行う（下記）
+          // 日報の「送迎同一敷地内等」が付いた日の送迎は、届出区分に対応する同一敷地内等（70%）の項目で算定
+          const sameSitePickupCount = memberAttendances.reduce((acc: number, a: any) => {
+            if (a.status === 'absent' || !a.is_transport_same_site) return acc;
+            return acc + (a.has_pickup ? 1 : 0) + (a.has_dropoff ? 1 : 0);
+          }, 0);
+          if (transportItem) {
+            const baseCode = (transportItem.code || '').trim();
+            const sameSiteCode = baseCode === '521111' ? '521113' : baseCode === '521112' ? '521114' : baseCode;
+            const sameSiteItem = bTypeItemByCode.get(sameSiteCode) || transportItem;
+            const isSameSiteOnly = baseCode === '521113' || baseCode === '521114';
+            const normalCount = isSameSiteOnly ? 0 : pickupCount - sameSitePickupCount;
+            const sameCount = isSameSiteOnly ? pickupCount : sameSitePickupCount;
+            let remaining = transportLimit > 0 ? transportLimit : Number.MAX_SAFE_INTEGER;
+            ([[transportItem, normalCount], [sameSiteItem, sameCount]] as [any, number][]).forEach(([item, rawCount]) => {
+              const count = Math.min(rawCount, remaining);
+              remaining -= count;
+              if (count <= 0) return;
+              const unit = Number(item.unit_value);
+              const units = count * unit;
+              additionUnits += units;
+              details.push({
+                rewardItemId: item.id,
+                serviceCode: item.code || '',
+                itemName: item.name,
+                itemCategory: 'addition',
+                unitValue: unit,
+                count,
+                totalItemUnits: units,
+              });
             });
           }
 
@@ -427,79 +456,74 @@ export function useServiceBilling(selectedOfficeId: string | null, initialMonth?
             });
           }
 
-          // 4. 利用者個別減算（個別支援計画未作成減算：3ヶ月未満30%減算 / 3ヶ月以上50%減算）
+          // 3b. 日報（利用者タブ）で入力した都度算定の利用者個別加算
+          {
+            const codeCounts = new Map<string, number>();
+            memberAttendances.forEach((att: any) => {
+              const codes: string[] = Array.isArray(att.member_addition_codes) ? att.member_addition_codes : [];
+              codes.forEach(code => {
+                // 訪問支援特別加算は欠席日（居宅訪問）、それ以外は利用日に算定
+                const isVisit = code === '521211' || code === '521212';
+                if (!isVisit && att.status === 'absent') return;
+                codeCounts.set(code, (codeCounts.get(code) || 0) + 1);
+              });
+            });
+            // 体験利用支援加算：体験利用日の通算1〜5日目(I)、6〜15日目(II)（対象月内で通算）
+            const trialDays = memberAttendances.filter((a: any) => a.is_trial_use && a.status !== 'absent').length;
+            if (trialDays > 0) {
+              codeCounts.set('521231', Math.min(trialDays, 5));
+              if (trialDays > 5) codeCounts.set('521232', Math.min(trialDays - 5, 10));
+            }
+            codeCounts.forEach((rawCount, code) => {
+              const master = bTypeItemByCode.get(code);
+              if (!master || Number(master.unit_value) <= 0) return;
+              if (NOTIFICATION_REQUIRED_MEMBER_CODES.has(code) && !officeRewardCodes.has(code)) return; // 届出なし
+              const limit = Number(master.monthly_limit_count) || 0;
+              const count = limit > 0 ? Math.min(rawCount, limit) : rawCount;
+              const unit = Number(master.unit_value);
+              const units = unit * count;
+              additionUnits += units;
+              details.push({
+                rewardItemId: master.id,
+                serviceCode: code,
+                itemName: master.name,
+                itemCategory: 'addition',
+                unitValue: unit,
+                count,
+                totalItemUnits: units,
+              });
+            });
+          }
+
+          // 4. 利用者個別減算（個別支援計画未作成減算：減算適用1〜2月目30%／3月目以降50%を自動判定）
           let subtractionUnits = 0;
           if (supportPlansAvailable && attendanceDays > 0) {
-            const memberPlans = allSupportPlans.filter(
-              (p: any) => p.member_id === member.id && !p.is_deleted && p.is_delivered !== false
-            );
+            const memberPlans: SupportPlanPeriod[] = allSupportPlans
+              .filter((p: any) => p.member_id === member.id && !p.is_deleted && p.is_delivered !== false)
+              .map((p: any) => ({ valid_from: p.valid_from, valid_to: p.valid_to || null }));
+            const presentDates = presentAttendances
+              .map((att: any) => String(att.target_period || '').substring(0, 10))
+              .filter(Boolean);
+            const dayJudgements = judgeSupportPlanSubtraction(memberPlans, presentDates, cert?.valid_from || undefined);
 
-            let unplannedDays30 = 0;
-            let unplannedDays50 = 0;
-
-            presentAttendances.forEach((att: any) => {
-              const attDate: string = String(att.target_period || '').substring(0, 10);
-              if (!attDate) return;
-
-              const hasValidPlan = memberPlans.some(
-                (p: any) => p.valid_from <= attDate && (!p.valid_to || p.valid_to >= attDate)
-              );
-
-              if (!hasValidPlan) {
-                // 直前の有効計画終了日から3ヶ月以上経過していれば50%減算、それ以外は30%減算
-                const priorPlans = memberPlans
-                  .filter((p: any) => p.valid_to && p.valid_to < attDate)
-                  .sort((a: any, b: any) => String(b.valid_to).localeCompare(String(a.valid_to)));
-
-                let isOverThreeMonths = false;
-                if (priorPlans.length > 0) {
-                  const lastEnd = new Date(`${priorPlans[0].valid_to}T00:00:00Z`);
-                  const currentAtt = new Date(`${attDate}T00:00:00Z`);
-                  const diffMonths =
-                    (currentAtt.getUTCFullYear() - lastEnd.getUTCFullYear()) * 12 +
-                    (currentAtt.getUTCMonth() - lastEnd.getUTCMonth());
-                  if (diffMonths >= 3) {
-                    isOverThreeMonths = true;
-                  }
-                }
-
-                if (isOverThreeMonths) {
-                  unplannedDays50 += 1;
-                } else {
-                  unplannedDays30 += 1;
-                }
-              }
+            const countByCode = new Map<string, number>();
+            dayJudgements.forEach(j => countByCode.set(j.code, (countByCode.get(j.code) || 0) + 1));
+            countByCode.forEach((count, code) => {
+              const master = bTypeItemByCode.get(code);
+              const rate = master && Number(master.calc_rate) > 0 ? Number(master.calc_rate) : DEFAULT_SUBTRACTION_RATES[code];
+              const dailySub = Math.round(baseDailyUnit * rate / 100);
+              const subUnits = dailySub * count;
+              subtractionUnits += subUnits;
+              details.push({
+                rewardItemId: master?.id,
+                serviceCode: code,
+                itemName: master?.name || `個別支援計画未作成減算（${rate}%）`,
+                itemCategory: 'subtraction',
+                unitValue: dailySub,
+                count,
+                totalItemUnits: subUnits,
+              });
             });
-
-            if (unplannedDays30 > 0) {
-              const dailySub30 = Math.round(baseDailyUnit * 0.3);
-              const subUnits30 = dailySub30 * unplannedDays30;
-              subtractionUnits += subUnits30;
-              details.push({
-                rewardItemId: '66666666-0000-0000-0000-000000000018',
-                serviceCode: '521194',
-                itemName: '個別支援計画未作成減算（30%）',
-                itemCategory: 'subtraction',
-                unitValue: dailySub30,
-                count: unplannedDays30,
-                totalItemUnits: subUnits30,
-              });
-            }
-
-            if (unplannedDays50 > 0) {
-              const dailySub50 = Math.round(baseDailyUnit * 0.5);
-              const subUnits50 = dailySub50 * unplannedDays50;
-              subtractionUnits += subUnits50;
-              details.push({
-                rewardItemId: '66666666-0000-0000-0000-000000000018',
-                serviceCode: '521194',
-                itemName: '個別支援計画未作成減算（50%）',
-                itemCategory: 'subtraction',
-                unitValue: dailySub50,
-                count: unplannedDays50,
-                totalItemUnits: subUnits50,
-              });
-            }
           }
 
           // 5. 月次定率体制加算（福祉・介護職員等処遇改善加算：基本報酬＋加算−減算の総単位数 × 加算率%）

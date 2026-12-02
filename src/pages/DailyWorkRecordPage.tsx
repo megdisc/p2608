@@ -1,5 +1,6 @@
-import { DataPage, Input, Select, DateInput, type Column } from '../components';
-import { useEffect, useMemo, useCallback } from 'react';
+import { DataPage, Input, Select, DateInput, MultiSelectDropdown, type Column } from '../components';
+import { useEffect, useMemo, useCallback, useState } from 'react';
+import { supabase } from '../lib';
 import { TABLE_COLUMNS, PAGE_NAMES, MESSAGES, PLACEHOLDERS, WORDS_WELFARE_SERVICE, BADGE_LABELS } from '../constants';
 import { useAlert } from '../contexts';
 import { useDailyWorkRecords, type DailyFlatRecord, computeActualWorkHours } from '../hooks';
@@ -12,7 +13,40 @@ export interface DailyWorkRecordPageProps {
   onUnconfirm?: () => Promise<void> | void;
 }
 
+// 日報（利用者タブ）で都度入力する利用者個別加算（就労継続支援B型・令和6年度）
+// 欠席時対応・食事提供・送迎・体験利用は専用列で管理するため対象外
+const B_TYPE_SERVICE_TYPE_ID = '11111111-0000-0000-0000-000000000001';
+export const DAILY_MEMBER_ADDITION_CODES = [
+  '521201', // 初期加算
+  '521211', // 訪問支援特別加算(所要時間1時間未満)
+  '521212', // 訪問支援特別加算(所要時間1時間以上)
+  '521241', // 在宅時生活支援サービス加算
+  '521251', // 社会生活支援特別加算
+  '521261', '521262', '521263', '521264', '521265', '521266', '521267', '521268', '521269', // 医療連携体制加算(I)〜(VII)
+  '521271', // 喀痰吸引等実施加算
+  '521281', // 就労移行連携加算
+  '521291', // 地域協働加算
+];
+
 export function DailyWorkRecordPage(props: DailyWorkRecordPageProps = {}) {
+  const [additionOptions, setAdditionOptions] = useState<{ value: string; label: string }[]>([]);
+  useEffect(() => {
+    supabase
+      .from('reward_items')
+      .select('code, name')
+      .eq('service_type_id', B_TYPE_SERVICE_TYPE_ID)
+      .in('code', DAILY_MEMBER_ADDITION_CODES)
+      .then(({ data }) => {
+        const rows = (data || []) as { code: string; name: string }[];
+        setAdditionOptions(
+          DAILY_MEMBER_ADDITION_CODES
+            .map(code => rows.find(r => (r.code || '').trim() === code))
+            .filter((r): r is { code: string; name: string } => Boolean(r))
+            .map(r => ({ value: r.code.trim(), label: r.name }))
+        );
+      });
+  }, []);
+
   const { 
     dbMembers, 
     dbProjects, 
@@ -452,6 +486,38 @@ export function DailyWorkRecordPage(props: DailyWorkRecordPageProps = {}) {
       })
     },
     {
+      key: 'isTransportSameSite',
+      header: '送迎同一敷地内等',
+      sortable: false,
+      editable: () => !isConfirmed,
+      inputType: 'checkbox',
+      render: (item: any, draftData: any[], updateData: (newData: any[]) => void) => {
+        if (!item.isFirstInUser) return null;
+        const checked = Boolean(item.isTransportSameSite);
+        const disabled = isConfirmed || !(item.hasPickup || item.hasDropoff);
+        return (
+          <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', width: '100%' }}>
+            <Input
+              type="checkbox"
+              disabled={disabled}
+              checked={checked}
+              onChange={(e) => {
+                const nextVal = e.target.checked;
+                const newDrafts = draftData.map(d => d.userId === item.userId ? { ...d, isTransportSameSite: nextVal } : d);
+                updateData(newDrafts);
+              }}
+              style={{ cursor: disabled ? 'not-allowed' : 'pointer' }}
+            />
+          </div>
+        );
+      },
+      style: (item: any) => ({
+        borderBottom: item.isLastInUser ? undefined : 'none',
+        textAlign: 'center',
+        width: '85px'
+      })
+    },
+    {
       key: 'isVisitSupported',
       header: TABLE_COLUMNS.ACTIVITY_ATTENDANCE,
       sortable: false,
@@ -542,6 +608,33 @@ export function DailyWorkRecordPage(props: DailyWorkRecordPageProps = {}) {
         borderBottom: item.isLastInUser ? undefined : 'none',
         textAlign: 'center',
         width: '85px'
+      })
+    },
+    {
+      key: 'memberAdditionCodes',
+      header: '個別加算',
+      sortable: false,
+      editable: () => !isConfirmed,
+      render: (item: any, draftData: any[], updateData: (newData: any[]) => void) => {
+        if (!item.isFirstInUser) return null;
+        return (
+          <div style={{ minWidth: '180px' }}>
+            <MultiSelectDropdown
+              options={additionOptions}
+              value={Array.isArray(item.memberAdditionCodes) ? item.memberAdditionCodes : []}
+              disabled={isConfirmed}
+              placeholder="なし"
+              onChange={(next) => {
+                const newDrafts = draftData.map(d => d.userId === item.userId ? { ...d, memberAdditionCodes: next } : d);
+                updateData(newDrafts);
+              }}
+            />
+          </div>
+        );
+      },
+      style: (item: any) => ({
+        borderBottom: item.isLastInUser ? undefined : 'none',
+        width: '200px'
       })
     },
     {

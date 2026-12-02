@@ -33,6 +33,8 @@ export type DailyAttendanceRecord = {
   is_visit_supported?: boolean;
   is_trial_use?: boolean;
   is_offsite_work?: boolean;
+  is_transport_same_site?: boolean;
+  member_addition_codes?: string[] | null;
   remarks?: string | null;
 };
 
@@ -55,6 +57,8 @@ export type DailyFlatRecord = {
   isVisitSupported: boolean;
   isTrialUse: boolean;
   isOffsiteWork: boolean;
+  isTransportSameSite: boolean;
+  memberAdditionCodes: string[];
   remarks: string;
   date: string;
   projectId: string;
@@ -288,6 +292,8 @@ export function useDailyWorkRecords(externalDate?: string, externalIsConfirmed?:
       let isVisitSupported = false;
       let isTrialUse = false;
       let isOffsiteWork = false;
+      let isTransportSameSite = false;
+      let memberAdditionCodes: string[] = [];
       let remarks = '';
 
       if (userAttendance) {
@@ -310,6 +316,8 @@ export function useDailyWorkRecords(externalDate?: string, externalIsConfirmed?:
         isVisitSupported = Boolean(userAttendance.is_visit_supported);
         isTrialUse = Boolean(userAttendance.is_trial_use);
         isOffsiteWork = Boolean(userAttendance.is_offsite_work);
+        isTransportSameSite = Boolean(userAttendance.is_transport_same_site);
+        memberAdditionCodes = Array.isArray(userAttendance.member_addition_codes) ? [...userAttendance.member_addition_codes] : [];
         remarks = userAttendance.remarks || '';
       } else {
         // デフォルト入力状態: 例外予定優先、次に基本予定
@@ -392,6 +400,8 @@ export function useDailyWorkRecords(externalDate?: string, externalIsConfirmed?:
             isVisitSupported,
             isTrialUse,
             isOffsiteWork,
+            isTransportSameSite,
+            memberAdditionCodes,
             remarks,
             date: currentDate,
             projectId: OTHER_PROJECT_ID,
@@ -430,6 +440,8 @@ export function useDailyWorkRecords(externalDate?: string, externalIsConfirmed?:
             isVisitSupported,
             isTrialUse,
             isOffsiteWork,
+            isTransportSameSite,
+            memberAdditionCodes,
             remarks,
             date: currentDate,
             projectId,
@@ -469,6 +481,8 @@ export function useDailyWorkRecords(externalDate?: string, externalIsConfirmed?:
                 isVisitSupported,
                 isTrialUse,
                 isOffsiteWork,
+                isTransportSameSite,
+                memberAdditionCodes,
                 remarks,
                 date: currentDate,
                 projectId: p.id,
@@ -504,6 +518,8 @@ export function useDailyWorkRecords(externalDate?: string, externalIsConfirmed?:
             isVisitSupported,
             isTrialUse,
             isOffsiteWork,
+            isTransportSameSite,
+            memberAdditionCodes,
             remarks,
             date: currentDate,
             projectId: OTHER_PROJECT_ID,
@@ -537,6 +553,8 @@ export function useDailyWorkRecords(externalDate?: string, externalIsConfirmed?:
             isVisitSupported,
             isTrialUse,
             isOffsiteWork,
+            isTransportSameSite,
+            memberAdditionCodes,
             remarks,
             date: currentDate,
             projectId: '',
@@ -627,6 +645,8 @@ export function useDailyWorkRecords(externalDate?: string, externalIsConfirmed?:
         isVisitSupported: boolean;
         isTrialUse: boolean;
         isOffsiteWork: boolean;
+        isTransportSameSite?: boolean;
+        memberAdditionCodes?: string[];
         remarks: string;
       }>();
 
@@ -646,6 +666,8 @@ export function useDailyWorkRecords(externalDate?: string, externalIsConfirmed?:
             isVisitSupported: Boolean(r.isVisitSupported),
             isTrialUse: Boolean(r.isTrialUse),
             isOffsiteWork: Boolean(r.isOffsiteWork),
+            isTransportSameSite: Boolean(r.isTransportSameSite),
+            memberAdditionCodes: Array.isArray(r.memberAdditionCodes) ? r.memberAdditionCodes : [],
             remarks: r.remarks || ''
           });
         }
@@ -680,6 +702,8 @@ export function useDailyWorkRecords(externalDate?: string, externalIsConfirmed?:
           is_visit_supported: s.isVisitSupported,
           is_trial_use: s.isTrialUse,
           is_offsite_work: s.isOffsiteWork,
+          is_transport_same_site: s.status === 'present' ? Boolean(s.isTransportSameSite) : false,
+          member_addition_codes: s.memberAdditionCodes || [],
           remarks: s.remarks || null
         };
       });

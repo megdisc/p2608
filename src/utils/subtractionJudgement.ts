@@ -1,0 +1,337 @@
+/**
+ * 報酬の減算 自動判定ロジック（就労継続支援B型・令和6年度報酬改定）
+ *
+ * - 本モジュールは純粋関数のみで構成し、DBアクセス・UIに依存しない。
+ * - 減算率は reward_items マスタの calc_rate を正とし、ここでは判定結果としてサービスコードを返す。
+ *   （DEFAULT_SUBTRACTION_RATES はマスタ未取得時のフォールバック）
+ * - 請求計算への組み込み順序（基本報酬→減算→加算→処遇改善）は別途検討。
+ */
+
+/** 減算項目のサービスコード（reward_items.code） */
+export const SUBTRACTION_CODES = {
+  CAPACITY_EXCESS: '521191',            // 定員超過利用減算
+  STAFF_SHORTAGE_1: '521192',           // サービス提供職員欠如減算(減算適用1月目から2月目)
+  STAFF_SHORTAGE_2: '521195',           // サービス提供職員欠如減算(減算適用3月目以降)
+  MANAGER_SHORTAGE_1: '521193',         // サービス管理責任者欠如減算(減算適用1月目から4月目)
+  MANAGER_SHORTAGE_2: '521196',         // サービス管理責任者欠如減算(減算適用5月目以降)
+  RESTRAINT: '521197',                  // 身体拘束廃止未実施減算（手動入力）
+  ABUSE_PREVENTION: '521198',           // 虐待防止措置未実施減算（手動入力）
+  BCP: '521199',                        // 業務継続計画未策定減算（手動入力）
+  INFO_DISCLOSURE: '521200',            // 情報公表未報告減算（手動入力）
+  SUPPORT_PLAN_1: '521194',             // 個別支援計画未作成減算(減算適用1月目から2月目)
+  SUPPORT_PLAN_2: '521190',             // 個別支援計画未作成減算(減算適用3月目以降)
+} as const;
+
+/** 減算率(%)：所定単位数から減じる率。マスタ未取得時のフォールバック */
+export const DEFAULT_SUBTRACTION_RATES: Record<string, number> = {
+  [SUBTRACTION_CODES.CAPACITY_EXCESS]: 30,
+  [SUBTRACTION_CODES.STAFF_SHORTAGE_1]: 30,
+  [SUBTRACTION_CODES.STAFF_SHORTAGE_2]: 50,
+  [SUBTRACTION_CODES.MANAGER_SHORTAGE_1]: 30,
+  [SUBTRACTION_CODES.MANAGER_SHORTAGE_2]: 50,
+  [SUBTRACTION_CODES.RESTRAINT]: 1,
+  [SUBTRACTION_CODES.ABUSE_PREVENTION]: 1,
+  [SUBTRACTION_CODES.BCP]: 1,
+  [SUBTRACTION_CODES.INFO_DISCLOSURE]: 5,
+  [SUBTRACTION_CODES.SUPPORT_PLAN_1]: 30,
+  [SUBTRACTION_CODES.SUPPORT_PLAN_2]: 50,
+};
+
+/** 手動入力が必要な事業所体制減算（判定根拠をシステムで取得できないもの） */
+export const MANUAL_OFFICE_SUBTRACTION_CODES = [
+  SUBTRACTION_CODES.RESTRAINT,
+  SUBTRACTION_CODES.ABUSE_PREVENTION,
+  SUBTRACTION_CODES.BCP,
+  SUBTRACTION_CODES.INFO_DISCLOSURE,
+] as const;
+
+export type SubtractionJudgement = {
+  code: string;
+  /** 減算率(%)。DEFAULT_SUBTRACTION_RATES 由来。マスタ値で上書きして使用すること */
+  rate: number;
+  /** 対象日（YYYY-MM-DD）。月単位で全日適用の場合は scope='month' */
+  scope: 'month' | 'dates';
+  dates?: string[];
+  reason: string;
+};
+
+// ---------- 日付ユーティリティ ----------
+
+/** 'YYYY-MM' 形式へ */
+const toMonth = (date: string) => date.substring(0, 7);
+
+/** 月の加算（'YYYY-MM' → 'YYYY-MM'） */
+export const addMonths = (month: string, n: number): string => {
+  const [y, m] = month.split('-').map(Number);
+  const d = new Date(Date.UTC(y, m - 1 + n, 1));
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+};
+
+/** 月差（b - a） */
+const monthDiff = (a: string, b: string): number => {
+  const [ay, am] = a.split('-').map(Number);
+  const [by, bm] = b.split('-').map(Number);
+  return (by - ay) * 12 + (bm - am);
+};
+
+const judgement = (code: string, scope: 'month' | 'dates', reason: string, dates?: string[]): SubtractionJudgement => ({
+  code,
+  rate: DEFAULT_SUBTRACTION_RATES[code] ?? 0,
+  scope,
+  dates,
+  reason,
+});
+
+// =====================================================================
+// 1. 定員超過利用減算（自動判定）
+// =====================================================================
+
+export type CapacityExcessInput = {
+  /** 利用定員 */
+  capacity: number;
+  /** 対象月の日別利用者数（YYYY-MM-DD → 人数） */
+  dailyCounts: Record<string, number>;
+  /** 直近3か月（対象月を含む）の延べ利用者数 */
+  last3MonthsTotalUsers?: number;
+  /** 直近3か月（対象月を含む）の開所日数 */
+  last3MonthsOpenDays?: number;
+};
+
+/** 1日あたりの受入上限人数（これを超えると当該日が減算） */
+export const dailyCapacityLimit = (capacity: number): number =>
+  capacity <= 50
+    ? Math.floor(capacity * 1.5)
+    : Math.floor(capacity + (capacity - 50) * 0.25 + 25);
+
+/** 直近3か月平均の受入上限（延べ人数）。超えると当該月の全利用者が減算 */
+export const threeMonthCapacityLimit = (capacity: number, openDays: number): number =>
+  capacity <= 11 ? (capacity + 3) * openDays : Math.floor(capacity * 1.25 * openDays);
+
+export function judgeCapacityExcess(input: CapacityExcessInput): SubtractionJudgement | null {
+  const { capacity, dailyCounts, last3MonthsTotalUsers, last3MonthsOpenDays } = input;
+  if (!capacity || capacity <= 0) return null;
+
+  // 直近3か月の平均で超過 → 当該月の全利用者・全日が減算
+  if (last3MonthsTotalUsers !== undefined && last3MonthsOpenDays && last3MonthsOpenDays > 0) {
+    if (last3MonthsTotalUsers > threeMonthCapacityLimit(capacity, last3MonthsOpenDays)) {
+      return judgement(SUBTRACTION_CODES.CAPACITY_EXCESS, 'month', '直近3か月の延べ利用者数が受入上限を超過');
+    }
+  }
+
+  // 1日単位の超過 → 当該日の全利用者が減算
+  const limit = dailyCapacityLimit(capacity);
+  const excessDates = Object.entries(dailyCounts)
+    .filter(([, count]) => count > limit)
+    .map(([date]) => date)
+    .sort();
+  if (excessDates.length > 0) {
+    return judgement(SUBTRACTION_CODES.CAPACITY_EXCESS, 'dates', `1日の利用者数が上限(${limit}人)を超過`, excessDates);
+  }
+  return null;
+}
+
+// =====================================================================
+// 2. サービス提供職員欠如減算（自動判定）
+//    ・1割を超えて欠如：翌月から解消月まで減算
+//    ・1割以内で欠如：翌々月から解消月まで減算（翌月末までに解消した場合を除く）
+//    ・減算適用1月目〜2月目 30%、3月目以降 50%
+// =====================================================================
+
+export type StaffingMonth = {
+  month: string;        // 'YYYY-MM'
+  requiredFte: number;  // 人員基準上必要な常勤換算数
+  actualFte: number;    // 実配置の常勤換算数
+};
+
+const shortageRatio = (m: StaffingMonth): number =>
+  m.requiredFte > 0 ? Math.max(0, (m.requiredFte - m.actualFte) / m.requiredFte) : 0;
+
+/** 減算が適用される月の集合を算出 */
+export function computeStaffShortageMonths(history: StaffingMonth[]): Set<string> {
+  const byMonth = new Map(history.map(h => [h.month, h]));
+  const applied = new Set<string>();
+  const sorted = [...history].sort((a, b) => a.month.localeCompare(b.month));
+
+  sorted.forEach(h => {
+    const ratio = shortageRatio(h);
+    if (ratio <= 0) return;
+    // 減算開始月
+    let start: string | null = null;
+    if (ratio > 0.1) {
+      start = addMonths(h.month, 1);
+    } else {
+      const next = byMonth.get(addMonths(h.month, 1));
+      // 翌月末までに解消していれば減算なし（翌月データが無い場合は継続とみなす）
+      if (!next || shortageRatio(next) > 0) start = addMonths(h.month, 2);
+    }
+    if (!start) return;
+    // 前月に欠如がある限り当月を減算（＝欠如が解消された月まで減算）
+    let cur = start;
+    for (let i = 0; i < 120; i++) {
+      const prev = byMonth.get(addMonths(cur, -1));
+      if (!prev || shortageRatio(prev) <= 0) break;
+      applied.add(cur);
+      cur = addMonths(cur, 1);
+    }
+  });
+  return applied;
+}
+
+/** 連続適用月数（対象月を含む） */
+const consecutiveCount = (months: Set<string>, target: string): number => {
+  let n = 0;
+  let cur = target;
+  while (months.has(cur)) {
+    n++;
+    cur = addMonths(cur, -1);
+  }
+  return n;
+};
+
+export function judgeStaffShortage(history: StaffingMonth[], targetMonth: string): SubtractionJudgement | null {
+  const months = computeStaffShortageMonths(history);
+  if (!months.has(targetMonth)) return null;
+  const n = consecutiveCount(months, targetMonth);
+  return n >= 3
+    ? judgement(SUBTRACTION_CODES.STAFF_SHORTAGE_2, 'month', `職員欠如による減算適用${n}月目`)
+    : judgement(SUBTRACTION_CODES.STAFF_SHORTAGE_1, 'month', `職員欠如による減算適用${n}月目`);
+}
+
+// =====================================================================
+// 3. サービス管理責任者欠如減算（自動判定）
+//    ・欠如した月の翌々月から解消月まで減算（翌月末までに解消した場合を除く）
+//    ・減算適用1月目〜4月目 30%、5月目以降 50%
+// =====================================================================
+
+export type ManagerMonth = {
+  month: string;          // 'YYYY-MM'
+  hasManager: boolean;    // 基準を満たすサービス管理責任者を配置しているか
+};
+
+export function computeManagerShortageMonths(history: ManagerMonth[]): Set<string> {
+  const byMonth = new Map(history.map(h => [h.month, h]));
+  const applied = new Set<string>();
+  [...history]
+    .sort((a, b) => a.month.localeCompare(b.month))
+    .forEach(h => {
+      if (h.hasManager) return;
+      const next = byMonth.get(addMonths(h.month, 1));
+      if (next && next.hasManager) return; // 翌月末までに解消
+      // 翌々月から、欠如が継続する限り減算
+      let cur = addMonths(h.month, 2);
+      for (let i = 0; i < 120; i++) {
+        const prev = byMonth.get(addMonths(cur, -1));
+        if (!prev || prev.hasManager) break;
+        applied.add(cur);
+        cur = addMonths(cur, 1);
+      }
+    });
+  return applied;
+}
+
+export function judgeManagerShortage(history: ManagerMonth[], targetMonth: string): SubtractionJudgement | null {
+  const months = computeManagerShortageMonths(history);
+  if (!months.has(targetMonth)) return null;
+  const n = consecutiveCount(months, targetMonth);
+  return n >= 5
+    ? judgement(SUBTRACTION_CODES.MANAGER_SHORTAGE_2, 'month', `サービス管理責任者欠如による減算適用${n}月目`)
+    : judgement(SUBTRACTION_CODES.MANAGER_SHORTAGE_1, 'month', `サービス管理責任者欠如による減算適用${n}月目`);
+}
+
+// =====================================================================
+// 4. 手動入力の事業所体制減算（身体拘束・虐待防止・BCP・情報公表）
+//    手動入力画面（後日構築）で登録した該当期間から、対象月の適用有無を判定
+// =====================================================================
+
+export type ManualSubtractionEntry = {
+  code: string;            // MANUAL_OFFICE_SUBTRACTION_CODES のいずれか
+  valid_from: string;      // 'YYYY-MM-DD'
+  valid_to: string | null; // NULL: 継続中
+};
+
+export function judgeManualSubtractions(entries: ManualSubtractionEntry[], targetMonth: string): SubtractionJudgement[] {
+  const monthStart = `${targetMonth}-01`;
+  const monthEnd = `${addMonths(targetMonth, 1)}-01`;
+  const manualCodes = new Set<string>(MANUAL_OFFICE_SUBTRACTION_CODES);
+  const seen = new Set<string>();
+  return entries
+    .filter(e => manualCodes.has(e.code))
+    .filter(e => e.valid_from < monthEnd && (!e.valid_to || e.valid_to >= monthStart))
+    .filter(e => (seen.has(e.code) ? false : (seen.add(e.code), true)))
+    .map(e => judgement(e.code, 'month', '手動入力による該当'));
+}
+
+/** 事業所体制減算の一括判定 */
+export function judgeOfficeSubtractions(params: {
+  targetMonth: string;
+  capacity?: CapacityExcessInput;
+  staffing?: StaffingMonth[];
+  manager?: ManagerMonth[];
+  manualEntries?: ManualSubtractionEntry[];
+}): SubtractionJudgement[] {
+  const results: SubtractionJudgement[] = [];
+  const cap = params.capacity ? judgeCapacityExcess(params.capacity) : null;
+  if (cap) results.push(cap);
+  const staff = params.staffing ? judgeStaffShortage(params.staffing, params.targetMonth) : null;
+  if (staff) results.push(staff);
+  const mgr = params.manager ? judgeManagerShortage(params.manager, params.targetMonth) : null;
+  if (mgr) results.push(mgr);
+  if (params.manualEntries) results.push(...judgeManualSubtractions(params.manualEntries, params.targetMonth));
+  return results;
+}
+
+// =====================================================================
+// 5. 個別支援計画未作成減算（利用者個別・自動判定）
+//    ・個別支援計画が作成されていない期間の利用日が対象
+//    ・減算が適用される月から2月目まで 30%、3月目以降 50%
+//    ・未作成期間の起点：直前の計画の終了日翌日（計画が一度も無い場合はサービス利用開始日）
+// =====================================================================
+
+export type SupportPlanPeriod = {
+  valid_from: string;       // 'YYYY-MM-DD'
+  valid_to: string | null;  // NULL: 継続中
+};
+
+export type SupportPlanDayJudgement = {
+  date: string;
+  code: typeof SUBTRACTION_CODES.SUPPORT_PLAN_1 | typeof SUBTRACTION_CODES.SUPPORT_PLAN_2;
+  rate: number;
+  /** 減算適用何月目か（1始まり） */
+  monthIndex: number;
+};
+
+const nextDay = (date: string): string => {
+  const d = new Date(`${date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + 1);
+  return d.toISOString().substring(0, 10);
+};
+
+/**
+ * @param plans 有効（交付済み・未削除）な個別支援計画の期間
+ * @param presentDates 判定対象の利用日（YYYY-MM-DD）
+ * @param serviceStartDate サービス利用開始日（契約日等）。未指定時は presentDates の最初の日
+ */
+export function judgeSupportPlanSubtraction(
+  plans: SupportPlanPeriod[],
+  presentDates: string[],
+  serviceStartDate?: string
+): SupportPlanDayJudgement[] {
+  const dates = [...presentDates].filter(Boolean).sort();
+  if (dates.length === 0) return [];
+  const startDate = serviceStartDate || dates[0];
+
+  return dates.flatMap(date => {
+    const covered = plans.some(p => p.valid_from <= date && (!p.valid_to || p.valid_to >= date));
+    if (covered) return [];
+
+    // 未作成期間の起点
+    const prior = plans
+      .filter(p => p.valid_to && p.valid_to < date)
+      .sort((a, b) => String(b.valid_to).localeCompare(String(a.valid_to)))[0];
+    const gapStart = prior ? nextDay(prior.valid_to as string) : startDate;
+
+    const monthIndex = monthDiff(toMonth(gapStart), toMonth(date)) + 1;
+    const code = monthIndex >= 3 ? SUBTRACTION_CODES.SUPPORT_PLAN_2 : SUBTRACTION_CODES.SUPPORT_PLAN_1;
+    return [{ date, code, rate: DEFAULT_SUBTRACTION_RATES[code], monthIndex }];
+  });
+}

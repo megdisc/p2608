@@ -22,7 +22,7 @@ const NOTIFICATION_GROUPS: NotificationGroup[] = [
   { key: 'peer_support', header: 'ピアサポート実施加算', codes: ['521174'] },
   { key: 'treatment_improvement', header: '福祉・介護職員等処遇改善加算', codes: ['521181', '521182', '521183', '521184'] },
   { key: 'meal_provision', header: '食事提供体制加算', codes: ['521141'] },
-  { key: 'transport_type', header: '送迎加算', codes: ['521111', '521112', '521113', '521114'] },
+  { key: 'transport_type', header: '送迎加算', codes: ['521111', '521112'] },
   { key: 'community_collaboration', header: '地域協働加算', codes: ['521291'] },
   { key: 'social_life_support', header: '社会生活支援特別加算', codes: ['521251'] },
   { key: 'medical_collaboration_7', header: '医療連携体制加算', codes: ['521269'] },

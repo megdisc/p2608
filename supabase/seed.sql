@@ -324,11 +324,9 @@ INSERT INTO public.reward_items
   (id, service_type_id, code, name, item_category, occurrence_type, calc_type, unit_value, calc_rate, monthly_limit_count, valid_from, valid_to)
 VALUES
 -- ===== 利用者個別加算 =====
--- 送迎加算（片道につき）。同一敷地内等は所定単位の70%（四捨五入）
+-- 送迎加算（片道につき）。同一敷地内等は日報のチェックにより所定単位の70%（四捨五入）で算定（マスタ項目は持たない）
 ('66666666-0000-0000-0000-000000000001', st, '521111', '送迎加算(I)',                         'member_addition', 'one_way',  'fixed_units',  21, 0, NULL, '2024-04-01', NULL),
 ('66666666-0000-0000-0000-000000000002', st, '521112', '送迎加算(II)',                        'member_addition', 'one_way',  'fixed_units',  10, 0, NULL, '2024-04-01', NULL),
-('66666666-0000-0000-0000-000000000101', st, '521113', '送迎加算(I)(同一敷地内等)',           'member_addition', 'one_way',  'fixed_units',  15, 0, NULL, '2024-04-01', NULL),
-('66666666-0000-0000-0000-000000000102', st, '521114', '送迎加算(II)(同一敷地内等)',          'member_addition', 'one_way',  'fixed_units',   7, 0, NULL, '2024-04-01', NULL),
 ('66666666-0000-0000-0000-000000000003', st, '521121', '欠席時対応加算',                      'member_addition', 'per_time', 'fixed_units',  94, 0,    4, '2024-04-01', NULL),
 ('66666666-0000-0000-0000-000000000006', st, '521141', '食事提供体制加算',                    'member_addition', 'daily',    'fixed_units',  30, 0, NULL, '2024-04-01', NULL),
 ('66666666-0000-0000-0000-000000000103', st, '521201', '初期加算',                            'member_addition', 'daily',    'fixed_units',  30, 0,   30, '2024-04-01', NULL),

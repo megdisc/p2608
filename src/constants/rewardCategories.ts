@@ -22,8 +22,6 @@ const VALID_CATEGORIES = new Set<string>([
 const MEMBER_ADDITION_CODES = new Set<string>([
   '521111', // 送迎加算(I)
   '521112', // 送迎加算(II)
-  '521113', // 送迎加算(I)(同一敷地内等)
-  '521114', // 送迎加算(II)(同一敷地内等)
   '521121', // 欠席時対応加算
   '521141', // 食事提供体制加算
   '514111', // リハビリテーション加算
@@ -120,8 +118,6 @@ export const REWARD_OCCURRENCE_TYPE_LABELS: Record<RewardOccurrenceType, string>
 const ONE_WAY_OCCURRENCE_CODES = new Set<string>([
   '521111', // 送迎加算(I)
   '521112', // 送迎加算(II)
-  '521113', // 送迎加算(I)(同一敷地内等)
-  '521114', // 送迎加算(II)(同一敷地内等)
 ]);
 
 const PER_TIME_OCCURRENCE_CODES = new Set<string>([

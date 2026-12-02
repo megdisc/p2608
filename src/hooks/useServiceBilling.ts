@@ -401,37 +401,36 @@ export function useServiceBilling(selectedOfficeId: string | null, initialMonth?
             });
           }
 
-          // 送迎加算（令和6年度）：体制届出に登録された区分のみ算定。優先順 (I) > (II) > (I)同一敷地内等 > (II)同一敷地内等
-          // 521111: 送迎加算(I) 21単位 / 521112: 送迎加算(II) 10単位 / 521113・521114: 同一敷地内等（所定単位の70%）
-          const transportItem = ['521111', '521112', '521113', '521114']
+          // 送迎加算（令和6年度）：体制届出に登録された区分 (I)/(II) のみ算定（排他）
+          // 521111: 送迎加算(I) 21単位 / 521112: 送迎加算(II) 10単位
+          const transportItem = ['521111', '521112']
             .map(code => officeRewards.find((item: any) => (item.code || '').trim() === code))
             .find((item: any) => item && Number(item.unit_value) > 0);
           const transportLimit = Number(transportItem?.monthly_limit_count) || 0;
-          // 同一敷地内等の判定は日報の利用日ごとのフラグで行う（下記）
-          // 日報の「送迎同一敷地内等」が付いた日の送迎は、届出区分に対応する同一敷地内等（70%）の項目で算定
+          // 同一敷地内等は届出不要。日報（利用者タブ）の「送迎同一敷地内等」チェックがある日の送迎を
+          // 所定単位の70%（四捨五入）で定率減算して算定する
           const sameSitePickupCount = memberAttendances.reduce((acc: number, a: any) => {
             if (a.status === 'absent' || !a.is_transport_same_site) return acc;
             return acc + (a.has_pickup ? 1 : 0) + (a.has_dropoff ? 1 : 0);
           }, 0);
           if (transportItem) {
-            const baseCode = (transportItem.code || '').trim();
-            const sameSiteCode = baseCode === '521111' ? '521113' : baseCode === '521112' ? '521114' : baseCode;
-            const sameSiteItem = bTypeItemByCode.get(sameSiteCode) || transportItem;
-            const isSameSiteOnly = baseCode === '521113' || baseCode === '521114';
-            const normalCount = isSameSiteOnly ? 0 : pickupCount - sameSitePickupCount;
-            const sameCount = isSameSiteOnly ? pickupCount : sameSitePickupCount;
+            const baseUnit = Number(transportItem.unit_value);
+            const sameSiteUnit = Math.round(baseUnit * 0.7);
+            const normalCount = Math.max(pickupCount - sameSitePickupCount, 0);
             let remaining = transportLimit > 0 ? transportLimit : Number.MAX_SAFE_INTEGER;
-            ([[transportItem, normalCount], [sameSiteItem, sameCount]] as [any, number][]).forEach(([item, rawCount]) => {
+            ([
+              [transportItem.name, baseUnit, normalCount],
+              [`${transportItem.name}(同一敷地内等)`, sameSiteUnit, sameSitePickupCount],
+            ] as [string, number, number][]).forEach(([name, unit, rawCount]) => {
               const count = Math.min(rawCount, remaining);
               remaining -= count;
               if (count <= 0) return;
-              const unit = Number(item.unit_value);
               const units = count * unit;
               additionUnits += units;
               details.push({
-                rewardItemId: item.id,
-                serviceCode: item.code || '',
-                itemName: item.name,
+                rewardItemId: transportItem.id,
+                serviceCode: transportItem.code || '',
+                itemName: name,
                 itemCategory: 'addition',
                 unitValue: unit,
                 count,

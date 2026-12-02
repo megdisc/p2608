@@ -1,23 +1,48 @@
 import { useState, Fragment } from 'react';
 import { MonthInput, Button, CurrencyDisplay, NumberDisplay } from '../components/ui';
-import { MESSAGES, TABLE_COLUMNS, BUTTON_LABELS } from '../constants';
-import { useOffice } from '../contexts';
+import { MESSAGES, TABLE_COLUMNS, BUTTON_LABELS, BADGE_LABELS } from '../constants';
+import { useOffice, useAlert } from '../contexts';
 import { useServiceBilling } from '../hooks';
 import { getCurrentJSTMonth } from '../utils';
 
 export function ServiceBillingPage() {
   const { selectedOfficeId } = useOffice();
+  const { showAlert } = useAlert();
   const {
     currentMonth,
     setCurrentMonth,
     loading,
     data,
+    isConfirmed,
+    confirmBilling,
+    cancelBilling,
   } = useServiceBilling(selectedOfficeId);
 
   const [expandedMemberIds, setExpandedMemberIds] = useState<Record<string, boolean>>({});
 
   const toggleMemberExpand = (id: string) => {
     setExpandedMemberIds(prev => ({ ...prev, [id]: !prev[id] }));
+  };
+
+  const canConfirm = Boolean(selectedOfficeId && selectedOfficeId !== 'all' && data.length > 0);
+
+  const handleConfirm = async () => {
+    if (!canConfirm) return;
+    try {
+      await confirmBilling(selectedOfficeId);
+      showAlert(MESSAGES.CONFIRM_SUCCESS, 'success');
+    } catch {
+      showAlert(MESSAGES.CONFIRM_ERROR, 'error');
+    }
+  };
+
+  const handleUnconfirm = async () => {
+    try {
+      await cancelBilling(selectedOfficeId);
+      showAlert(MESSAGES.UNCONFIRM_SUCCESS, 'success');
+    } catch {
+      showAlert(MESSAGES.UNCONFIRM_ERROR, 'error');
+    }
   };
 
   const handlePrevMonth = () => {
@@ -285,7 +310,32 @@ export function ServiceBillingPage() {
             >
               {BUTTON_LABELS.THIS_MONTH}
             </Button>
+            {isConfirmed ? (
+              <span className="status-badge-confirmed">
+                {BADGE_LABELS.CONFIRMED}
+              </span>
+            ) : (
+              <span className="status-badge-unconfirmed">
+                {BADGE_LABELS.UNCONFIRMED}
+              </span>
+            )}
           </div>
+        </div>
+        <div className="action-buttons">
+          {!isConfirmed ? (
+            <Button
+              variant="primary"
+              onClick={handleConfirm}
+              disabled={!canConfirm}
+              title={!selectedOfficeId || selectedOfficeId === 'all' ? '事業所を選択すると確定できます' : undefined}
+            >
+              {BUTTON_LABELS.CONFIRM}
+            </Button>
+          ) : (
+            <Button variant="secondary" onClick={handleUnconfirm}>
+              {BUTTON_LABELS.UNCONFIRM}
+            </Button>
+          )}
         </div>
       </div>
     </>

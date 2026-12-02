@@ -1,8 +1,9 @@
 import { useState, useCallback, useEffect } from 'react';
 import { supabase } from '../lib';
-import { getCurrentJSTMonth } from '../utils';
+import { getCurrentJSTMonth, calculateRegionalUnitPrice } from '../utils';
 import { resolveRewardItemCategory } from '../constants';
 import { judgeSupportPlanSubtraction, DEFAULT_SUBTRACTION_RATES, type SupportPlanPeriod } from '../utils/subtractionJudgement';
+import type { RegionalGradeTableItem, ServiceTypeTableItem } from '../types';
 
 /** 事業所の体制届出が算定要件となる利用者個別加算（日報入力分） */
 const NOTIFICATION_REQUIRED_MEMBER_CODES = new Set<string>([
@@ -10,6 +11,33 @@ const NOTIFICATION_REQUIRED_MEMBER_CODES = new Set<string>([
   '521269', // 医療連携体制加算(VII)
   '521291', // 地域協働加算
 ]);
+
+/** 定員規模で単位数が異なる事業所体制加算（index: 0=20人以下,1=21-40,2=41-60,3=61-80,4=81人以上） */
+const CAPACITY_TIER_GROUPS: string[][] = [
+  ['521131', '521132', '521133', '521134', '521135'], // 目標工賃達成指導員配置加算
+  ['521161', '521163', '521164', '521165', '521166'], // 重度者支援体制加算(I)
+  ['521162', '521167', '521168', '521169', '521170'], // 重度者支援体制加算(II)
+];
+const capacityTierIndex = (capacity: number): number =>
+  capacity <= 20 ? 0 : capacity <= 40 ? 1 : capacity <= 60 ? 2 : capacity <= 80 ? 3 : 4;
+
+/** 1日につき1区分のみ算定可能な排他グループ */
+const DAILY_EXCLUSIVE_GROUPS: string[][] = [
+  ['521211', '521212'], // 訪問支援特別加算
+  ['521261', '521262', '521263', '521264', '521265', '521266', '521267', '521268', '521269'], // 医療連携体制加算(I)〜(VII)
+];
+const MEDICAL_CODES = new Set(DAILY_EXCLUSIVE_GROUPS[1]);
+const INITIAL_ADDITION_CODE = '521201';
+const UPPER_LIMIT_MGMT_CODE = '521221';
+const SUCTION_CODE = '521271';
+/** 食事提供体制加算の対象となる所得区分（生活保護・低所得・一般1） */
+const MEAL_ELIGIBLE_INCOME = new Set(['welfare', 'public_assistance', 'low_income', 'general_1']);
+
+const addDays = (date: string, n: number): string => {
+  const d = new Date(`${date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().substring(0, 10);
+};
 import type { 
   ServiceBillingRow, 
   ServiceBillingSummary, 
@@ -146,12 +174,13 @@ export function useServiceBilling(selectedOfficeId: string | null, initialMonth?
         return officeMemberIds.has(m.id);
       });
 
-      // スナップショットが存在する場合
-      const hasSnapshot = Boolean(snapshotRows && snapshotRows.length > 0);
+      // 確定済みスナップショットが存在する場合のみスナップショットを採用（未確定・確定解除時は最新データから動的再算定）
+      const confirmedSnapshotRows = (snapshotRows || []).filter((s: any) => s.status === 'confirmed');
+      const hasSnapshot = confirmedSnapshotRows.length > 0;
 
       if (hasSnapshot) {
         // スナップショット詳細の取得
-        const snapshotIds = (snapshotRows || []).map(r => r.id);
+        const snapshotIds = confirmedSnapshotRows.map(r => r.id);
         const { data: detailRows } = await supabase
           .from('service_billing_snapshot_details')
           .select('*')
@@ -180,7 +209,7 @@ export function useServiceBilling(selectedOfficeId: string | null, initialMonth?
           .select('*');
         const certMap = buildActiveCertMap(certData || []);
 
-        const rows: ServiceBillingRow[] = (snapshotRows || []).map((s: any) => {
+        const rows: ServiceBillingRow[] = confirmedSnapshotRows.map((s: any) => {
           const member = (membersData || []).find(m => m.id === s.member_id) || {
             code: '',
             name: '利用者',
@@ -239,6 +268,11 @@ export function useServiceBilling(selectedOfficeId: string | null, initialMonth?
           baseRewardRes,
           systemSnapshotRes,
           supportPlansRes,
+          entityAddrRes,
+          addressesRes,
+          regionalLocsRes,
+          regionalRatesRes,
+          serviceTypesRes,
         ] = await Promise.all([
           attendanceQuery,
           supabase.from('member_recipient_certificates').select('*'),
@@ -249,7 +283,90 @@ export function useServiceBilling(selectedOfficeId: string | null, initialMonth?
           supabase.from('base_reward_items').select('*'),
           supabase.from('service_provision_system_snapshot').select('*').eq('target_period', monthStr),
           supabase.from('member_support_plans').select('*').or('is_deleted.eq.false,is_deleted.is.null'),
+          supabase.from('entity_address_settings').select('owner_id, address_id, is_primary').eq('owner_type', 'office'),
+          supabase.from('addresses').select('id, prefecture, city').or('is_deleted.eq.false,is_deleted.is.null'),
+          supabase.from('regional_grade_locations').select('*'),
+          supabase.from('regional_grade_rates').select('*'),
+          supabase.from('service_types').select('*'),
         ]);
+
+        // 地域区分単価マスタの構築（対象月に有効な級地×上乗せ率）
+        const activeRateByGrade = new Map<string, number>();
+        (regionalRatesRes.data || [])
+          .filter((r: any) => (!r.valid_from || r.valid_from < periodNextStartDate) && (!r.valid_to || r.valid_to >= periodStartDate))
+          .sort((a: any, b: any) => String(a.valid_from || '').localeCompare(String(b.valid_from || '')))
+          .forEach((r: any) => activeRateByGrade.set(r.grade, Number(r.premium_rate) || 0));
+
+        const regionalGrades: RegionalGradeTableItem[] = (regionalLocsRes.data || [])
+          .filter((l: any) => (!l.valid_from || l.valid_from < periodNextStartDate) && (!l.valid_to || l.valid_to >= periodStartDate))
+          .map((l: any) => ({
+            id: l.id,
+            prefecture: l.prefecture,
+            city: l.city,
+            grade: l.grade,
+            premium_rate: activeRateByGrade.get(l.grade) ?? 0,
+            valid_from: l.valid_from,
+            valid_to: l.valid_to,
+          }));
+
+        const bTypeServiceType = (serviceTypesRes.data || []).find(
+          (st: any) => st.id === '11111111-0000-0000-0000-000000000001' || st.code === '21'
+        ) as ServiceTypeTableItem | undefined;
+
+        const addrById = new Map<string, { prefecture?: string; city?: string }>(
+          (addressesRes.data || []).map((a: any) => [a.id, { prefecture: a.prefecture, city: a.city }])
+        );
+        const officeUnitPriceMap = new Map<string, number>();
+        const primaryAddrByOffice = new Map<string, { prefecture?: string; city?: string }>();
+        (entityAddrRes.data || []).forEach((ea: any) => {
+          const addr = addrById.get(ea.address_id);
+          if (!addr || !ea.owner_id) return;
+          if (ea.is_primary || !primaryAddrByOffice.has(ea.owner_id)) {
+            primaryAddrByOffice.set(ea.owner_id, addr);
+          }
+        });
+        primaryAddrByOffice.forEach((addr, oId) => {
+          const { unit_price } = calculateRegionalUnitPrice(addr, bTypeServiceType, regionalGrades);
+          officeUnitPriceMap.set(oId, unit_price);
+        });
+
+        // 体験利用支援加算の通算日数算出用：対象月より前の体験利用実績（事業所別・日付付きで90日以内判定）
+        let priorTrialQuery = supabase
+          .from('member_attendance_records')
+          .select('member_id, office_id, target_period, status')
+          .eq('is_trial_use', true)
+          .lt('target_period', periodStartDate);
+        if (officeId) {
+          priorTrialQuery = priorTrialQuery.eq('office_id', officeId);
+        }
+        const { data: priorTrialRows } = await priorTrialQuery;
+        const priorTrialDatesByKey = new Map<string, string[]>();
+        (priorTrialRows || []).forEach((r: any) => {
+          if (r.status === 'absent' || !r.target_period) return;
+          const d = String(r.target_period).substring(0, 10);
+          const key = `${r.member_id}__${r.office_id || ''}`;
+          const list = priorTrialDatesByKey.get(key) || [];
+          list.push(d);
+          priorTrialDatesByKey.set(key, list);
+        });
+
+        // 事業所の利用定員（定員規模別加算の区分判定用）：提供体制スナップショット ＞ 支援種別設定
+        // 定員は事業所×支援種別ごとに有効期間付きで管理されるため、対象月に有効なB型の設定を採用
+        const { data: capacityRows } = await supabase
+          .from('office_service_type_settings')
+          .select('office_id, service_type_id, capacity, valid_from, valid_to, is_deleted')
+          .eq('service_type_id', '11111111-0000-0000-0000-000000000001');
+        const capacityByOffice = new Map<string, number>();
+        [...(capacityRows || [])]
+          .filter((r: any) =>
+            !r.is_deleted &&
+            (!r.valid_from || r.valid_from < periodNextStartDate) &&
+            (!r.valid_to || r.valid_to >= periodStartDate)
+          )
+          .sort((a: any, b: any) => String(a.valid_from || '').localeCompare(String(b.valid_from || '')))
+          .forEach((r: any) => {
+            if (r.office_id && Number(r.capacity) > 0) capacityByOffice.set(r.office_id, Number(r.capacity));
+          });
 
         const certMap = buildActiveCertMap(certsRes.data || []);
         const rewardItemMap = new Map((rewardItemsRes.data || []).map(r => [r.id, r]));
@@ -260,6 +377,9 @@ export function useServiceBilling(selectedOfficeId: string | null, initialMonth?
             .map((r: any) => [String(r.code || '').trim(), r])
         );
         const supportPlansAvailable = !supportPlansRes.error;
+        if (supportPlansRes.error) {
+          console.warn('個別支援計画を取得できないため、個別支援計画未作成減算を判定できません:', supportPlansRes.error);
+        }
         const allSupportPlans: any[] = supportPlansAvailable ? (supportPlansRes.data || []) : [];
 
         // サービス提供体制スナップショットを事業所ID別にマップ化
@@ -290,8 +410,6 @@ export function useServiceBilling(selectedOfficeId: string | null, initialMonth?
           officeRewardsByOffice.set(r.office_id, list);
         });
 
-        const unitPrice = 10.0;
-
         const rows: ServiceBillingRow[] = relevantMembers.map(member => {
           const cert = certMap.get(member.id);
           const memberAttendances = (attendancesRes.data || []).filter((a: any) => a.member_id === member.id);
@@ -302,6 +420,9 @@ export function useServiceBilling(selectedOfficeId: string | null, initialMonth?
             memberAttendances.find((a: any) => a.office_id)?.office_id ||
             memberOfficeMap.get(member.id) ||
             '';
+
+          // 所属事業所の地域区分単価（所在地級地 × B型人件費割合）
+          const unitPrice = (memberOfficeId ? officeUnitPriceMap.get(memberOfficeId) : undefined) ?? 10.0;
 
           // 所属事業所のサービス提供体制スナップショットから基本報酬を特定
           const targetSnapshot = (memberOfficeId ? snapshotByOffice.get(memberOfficeId) : null) || defaultSnapshot;
@@ -317,11 +438,40 @@ export function useServiceBilling(selectedOfficeId: string | null, initialMonth?
           const serviceCode = matchedBaseReward?.service_code || (staffingRatio === '7.5:1' ? '111111' : '111211');
 
           // 所属事業所の体制届出一覧を取得
-          const officeRewards = memberOfficeId ? (officeRewardsByOffice.get(memberOfficeId) || []) : [];
+          const rawOfficeRewards = memberOfficeId ? (officeRewardsByOffice.get(memberOfficeId) || []) : [];
+          // 定員規模別加算は事業所の利用定員に応じた区分へ補正（届出区分と定員の不一致を吸収）
+          const officeCapacity =
+            (memberOfficeId ? capacityByOffice.get(memberOfficeId) : 0) || Number(targetSnapshot?.capacity) || 0;
+          const officeRewards: any[] = [];
+          const officeRewardIds = new Set<string>();
+          rawOfficeRewards.forEach((item: any) => {
+            let resolved = item;
+            const code = String(item.code || '').trim();
+            const group = CAPACITY_TIER_GROUPS.find(g => g.includes(code));
+            if (group && officeCapacity > 0) {
+              resolved = bTypeItemByCode.get(group[capacityTierIndex(officeCapacity)]) || item;
+            }
+            if (officeRewardIds.has(resolved.id)) return;
+            officeRewardIds.add(resolved.id);
+            officeRewards.push(resolved);
+          });
+
+          // サービス利用開始日：利用者画面の事業所タブで登録した最初の契約開始日（初期加算・個別支援計画未作成減算の起点）
+          const memberAssignments = (allOfficeMembers || []).filter(
+            (om: any) => om.member_id === member.id && (!memberOfficeId || om.office_id === memberOfficeId)
+          );
+          const serviceStartDate: string | undefined = memberAssignments
+            .map((om: any) => String(om.valid_from || ''))
+            .filter(Boolean)
+            .sort()[0] || cert?.valid_from || undefined;
           const officeRewardCodes = new Set<string>(officeRewards.map((item: any) => (item.code || '').trim()));
 
-          // 出席レコードと出席日数
-          const presentAttendances = memberAttendances.filter((a: any) => a.status === 'present' || (Number(a.service_hours) || 0) > 0);
+          // 出席レコードと出席日数（通所・施設外就労・在宅利用、またはサービス提供時間>0 の非欠席日）
+          const presentAttendances = memberAttendances.filter(
+            (a: any) =>
+              a.status !== 'absent' &&
+              (['present', 'offsite', 'remote'].includes(a.status) || (Number(a.service_hours) || 0) > 0)
+          );
           const attendanceDays = presentAttendances.length;
           
           // 食事提供日数
@@ -383,19 +533,23 @@ export function useServiceBilling(selectedOfficeId: string | null, initialMonth?
 
           // 3. 利用者個別加算（食事提供・送迎・欠席時対応）
           // 食事提供体制加算：事業所届出あり かつ 低所得要件（生活保護・低所得・一般1のみ対象、一般2は対象外）かつ 月上限30回
-          const isMealIncomeEligible = !cert?.income_category || cert.income_category !== 'general_2';
+          // 受給者証未登録・所得区分未設定の場合は要件確認不可のため算定しない
+          const isMealIncomeEligible = MEAL_ELIGIBLE_INCOME.has(String(cert?.income_category || ''));
           // 体制届出（食事提供体制加算）が登録されている場合のみ算定
+          const mealMaster = bTypeItemByCode.get('521141');
+          const mealUnit = Number(mealMaster?.unit_value) || 30;
+          const mealLimit = Number(mealMaster?.monthly_limit_count) || 30;
           const canApplyMeal = officeRewardCodes.has('521141') && isMealIncomeEligible;
-          const effectiveMealDays = canApplyMeal ? Math.min(mealDays, 30) : 0;
+          const effectiveMealDays = canApplyMeal ? Math.min(mealDays, mealLimit) : 0;
           if (effectiveMealDays > 0) {
-            const mealUnits = effectiveMealDays * 30;
+            const mealUnits = effectiveMealDays * mealUnit;
             additionUnits += mealUnits;
             details.push({
-              rewardItemId: '66666666-0000-0000-0000-000000000006',
+              rewardItemId: mealMaster?.id || '66666666-0000-0000-0000-000000000006',
               serviceCode: '521141',
-              itemName: '食事提供体制加算',
+              itemName: mealMaster?.name || '食事提供体制加算',
               itemCategory: 'addition',
-              unitValue: 30,
+              unitValue: mealUnit,
               count: effectiveMealDays,
               totalItemUnits: mealUnits,
             });
@@ -440,16 +594,19 @@ export function useServiceBilling(selectedOfficeId: string | null, initialMonth?
           }
 
           // 欠席時対応加算（公定規則：就労B型は区分なし1種類・94単位/回・月上限4回）
-          const effectiveAbsenteeDays = Math.min(absenteeDays, 4);
+          const absenteeMaster = bTypeItemByCode.get('521121');
+          const absenteeUnit = Number(absenteeMaster?.unit_value) || 94;
+          const absenteeLimit = Number(absenteeMaster?.monthly_limit_count) || 4;
+          const effectiveAbsenteeDays = Math.min(absenteeDays, absenteeLimit);
           if (effectiveAbsenteeDays > 0) {
-            const absenteeUnits = effectiveAbsenteeDays * 94;
+            const absenteeUnits = effectiveAbsenteeDays * absenteeUnit;
             additionUnits += absenteeUnits;
             details.push({
-              rewardItemId: '66666666-0000-0000-0000-000000000003',
+              rewardItemId: absenteeMaster?.id || '66666666-0000-0000-0000-000000000003',
               serviceCode: '521121',
-              itemName: '欠席時対応加算',
+              itemName: absenteeMaster?.name || '欠席時対応加算',
               itemCategory: 'addition',
-              unitValue: 94,
+              unitValue: absenteeUnit,
               count: effectiveAbsenteeDays,
               totalItemUnits: absenteeUnits,
             });
@@ -458,8 +615,22 @@ export function useServiceBilling(selectedOfficeId: string | null, initialMonth?
           // 3b. 日報（利用者タブ）で入力した都度算定の利用者個別加算
           {
             const codeCounts = new Map<string, number>();
+            const unitOf = (code: string) => Number(bTypeItemByCode.get(code)?.unit_value) || 0;
             memberAttendances.forEach((att: any) => {
-              const codes: string[] = Array.isArray(att.member_addition_codes) ? att.member_addition_codes : [];
+              const rawCodes: string[] = Array.isArray(att.member_addition_codes) ? att.member_addition_codes : [];
+              // 初期加算は日報チェック日のうち利用開始日から30日以内の利用日のみ算定（別途判定）
+              let codes = Array.from(new Set(rawCodes.map(c => String(c).trim()))).filter(c => c !== INITIAL_ADDITION_CODE);
+              // 排他グループは同一日に1区分のみ（単位数の高い区分を採用）
+              DAILY_EXCLUSIVE_GROUPS.forEach(group => {
+                const hits = codes.filter(c => group.includes(c));
+                if (hits.length <= 1) return;
+                const keep = hits.reduce((a, b) => (unitOf(b) > unitOf(a) ? b : a));
+                codes = codes.filter(c => !group.includes(c) || c === keep);
+              });
+              // 喀痰吸引等実施加算は医療連携体制加算と同一日に併算定不可
+              if (codes.includes(SUCTION_CODE) && codes.some(c => MEDICAL_CODES.has(c))) {
+                codes = codes.filter(c => c !== SUCTION_CODE);
+              }
               codes.forEach(code => {
                 // 訪問支援特別加算は欠席日（居宅訪問）、それ以外は利用日に算定
                 const isVisit = code === '521211' || code === '521212';
@@ -467,11 +638,60 @@ export function useServiceBilling(selectedOfficeId: string | null, initialMonth?
                 codeCounts.set(code, (codeCounts.get(code) || 0) + 1);
               });
             });
-            // 体験利用支援加算：体験利用日の通算1〜5日目(I)、6〜15日目(II)（対象月内で通算）
-            const trialDays = memberAttendances.filter((a: any) => a.is_trial_use && a.status !== 'absent').length;
-            if (trialDays > 0) {
-              codeCounts.set('521231', Math.min(trialDays, 5));
-              if (trialDays > 5) codeCounts.set('521232', Math.min(trialDays - 5, 10));
+
+            // 初期加算：日報でチェックされた利用日のうち、サービス利用開始日から起算して30日以内の日
+            // （過去3か月に同一事業所の利用実績がないことは入力者が確認してチェックする）
+            if (serviceStartDate) {
+              const initialEnd = addDays(serviceStartDate, 29);
+              const initialDays = presentAttendances.filter((a: any) => {
+                const checked = Array.isArray(a.member_addition_codes) && a.member_addition_codes.includes(INITIAL_ADDITION_CODE);
+                if (!checked) return false;
+                const d = String(a.target_period || '').substring(0, 10);
+                return d >= serviceStartDate && d <= initialEnd;
+              }).length;
+              if (initialDays > 0) codeCounts.set(INITIAL_ADDITION_CODE, initialDays);
+            }
+
+            // 利用者負担上限額管理加算：当事業所が上限額管理事業所として管理を行った月に1回
+            const mgmtType = String(cert?.copayment_management_type || '');
+            const isMgmtOffice =
+              (mgmtType === 'self_internal' || mgmtType === 'self') &&
+              (!cert?.copayment_office_id || !memberOfficeId || cert.copayment_office_id === memberOfficeId);
+            if (isMgmtOffice && attendanceDays > 0) codeCounts.set(UPPER_LIMIT_MGMT_CODE, 1);
+
+            // 体験利用支援加算：体験利用開始日から90日以内の体験利用日の通算1〜5日目(I)、6〜15日目(II)
+            const currentTrialDates = memberAttendances
+              .filter((a: any) => a.is_trial_use && a.status !== 'absent' && a.target_period)
+              .map((a: any) => String(a.target_period).substring(0, 10))
+              .sort();
+            if (currentTrialDates.length > 0) {
+              const priorKey = `${member.id}__${memberOfficeId}`;
+              const priorDates = [...(priorTrialDatesByKey.get(priorKey) || [])].sort();
+              const allTrialDates = [...priorDates, ...currentTrialDates].sort();
+              const firstTrialDate = allTrialDates[0];
+              const trialLimitEnd = addDays(firstTrialDate, 89); // 開始日から90日以内
+              const eligiblePrior = priorDates.filter(d => d <= trialLimitEnd).length;
+              const eligibleCurrent = currentTrialDates.filter(d => d <= trialLimitEnd).length;
+              if (eligibleCurrent > 0) {
+                const firstIn = Math.max(0, Math.min(eligiblePrior + eligibleCurrent, 5) - Math.min(eligiblePrior, 5));
+                const secondIn = Math.max(0, Math.min(eligiblePrior + eligibleCurrent, 15) - Math.max(Math.min(eligiblePrior, 15), 5));
+                if (firstIn > 0) codeCounts.set('521231', firstIn);
+                if (secondIn > 0) codeCounts.set('521232', secondIn);
+              }
+            }
+
+            // 訪問支援特別加算(1時間未満 521211 / 1時間以上 521212)は合算で月2回上限（単位数の高い521212を優先充当）
+            {
+              const visitLong = codeCounts.get('521212') || 0;
+              const visitShort = codeCounts.get('521211') || 0;
+              if (visitLong + visitShort > 2) {
+                const cappedLong = Math.min(visitLong, 2);
+                const cappedShort = Math.max(0, Math.min(visitShort, 2 - cappedLong));
+                if (cappedLong > 0) codeCounts.set('521212', cappedLong);
+                else codeCounts.delete('521212');
+                if (cappedShort > 0) codeCounts.set('521211', cappedShort);
+                else codeCounts.delete('521211');
+              }
             }
             codeCounts.forEach((rawCount, code) => {
               const master = bTypeItemByCode.get(code);
@@ -503,7 +723,7 @@ export function useServiceBilling(selectedOfficeId: string | null, initialMonth?
             const presentDates = presentAttendances
               .map((att: any) => String(att.target_period || '').substring(0, 10))
               .filter(Boolean);
-            const dayJudgements = judgeSupportPlanSubtraction(memberPlans, presentDates, cert?.valid_from || undefined);
+            const dayJudgements = judgeSupportPlanSubtraction(memberPlans, presentDates, serviceStartDate);
 
             const countByCode = new Map<string, number>();
             dayJudgements.forEach(j => countByCode.set(j.code, (countByCode.get(j.code) || 0) + 1));
@@ -760,18 +980,26 @@ export function useServiceBilling(selectedOfficeId: string | null, initialMonth?
     try {
       setLoading(true);
 
-      await supabase
+      let snapUpdate = supabase
         .from('service_billing_snapshot')
         .update({ status: 'draft' })
         .eq('target_period', currentMonth);
+      if (officeId) {
+        snapUpdate = snapUpdate.eq('office_id', officeId);
+      }
+      await snapUpdate;
 
-      await supabase
+      let closingUpdate = supabase
         .from('monthly_closings')
         .update({
           is_financial_confirmed: false,
           financial_confirmed_at: null,
         })
         .eq('target_period', currentMonth);
+      if (officeId) {
+        closingUpdate = closingUpdate.eq('office_id', officeId);
+      }
+      await closingUpdate;
 
       setIsConfirmed(false);
       await fetchBillingData(currentMonth, officeId);

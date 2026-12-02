@@ -702,7 +702,7 @@ export function useDailyWorkRecords(externalDate?: string, externalIsConfirmed?:
           is_visit_supported: s.isVisitSupported,
           is_trial_use: s.isTrialUse,
           is_offsite_work: s.isOffsiteWork,
-          is_transport_same_site: s.status === 'present' ? Boolean(s.isTransportSameSite) : false,
+          is_transport_same_site: s.status !== 'absent' ? Boolean(s.isTransportSameSite) : false,
           member_addition_codes: s.memberAdditionCodes || [],
           remarks: s.remarks || null
         };

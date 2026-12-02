@@ -1,4 +1,4 @@
-import { DataPage, Input, Select, DateInput, MultiSelectDropdown, type Column } from '../components';
+import { DataPage, Input, Select, DateInput, Tooltip, type Column } from '../components';
 import { useEffect, useMemo, useCallback, useState } from 'react';
 import { supabase } from '../lib';
 import { TABLE_COLUMNS, PAGE_NAMES, MESSAGES, PLACEHOLDERS, WORDS_WELFARE_SERVICE, BADGE_LABELS } from '../constants';
@@ -14,22 +14,52 @@ export interface DailyWorkRecordPageProps {
 }
 
 // 日報（利用者タブ）で都度入力する利用者個別加算（就労継続支援B型・令和6年度）
-// 欠席時対応・食事提供・送迎・体験利用は専用列で管理するため対象外
+// 欠席時対応・食事提供・送迎・体験利用・初期加算は専用列で管理
 const B_TYPE_SERVICE_TYPE_ID = '11111111-0000-0000-0000-000000000001';
-export const DAILY_MEMBER_ADDITION_CODES = [
-  '521201', // 初期加算
-  '521211', // 訪問支援特別加算(所要時間1時間未満)
-  '521212', // 訪問支援特別加算(所要時間1時間以上)
-  '521241', // 在宅時生活支援サービス加算
-  '521251', // 社会生活支援特別加算
-  '521261', '521262', '521263', '521264', '521265', '521266', '521267', '521268', '521269', // 医療連携体制加算(I)〜(VII)
-  '521271', // 喀痰吸引等実施加算
-  '521281', // 就労移行連携加算
-  '521291', // 地域協働加算
+const VISIT_SUPPORT_CODES = ['521211', '521212'];
+const MEDICAL_LINK_CODES = ['521261', '521262', '521263', '521264', '521265', '521266', '521267', '521268', '521269'];
+const SUCTION_CODE = '521271';
+
+type DailyAdditionColumnDef = {
+  key: string;
+  header: string;
+  codes: string[];
+  width: string;
+  fallbackLabels?: Record<string, string>;
+};
+
+const DAILY_ADDITION_COLUMNS: DailyAdditionColumnDef[] = [
+  {
+    key: 'visitSupportAddition',
+    header: '訪問支援特別加算',
+    codes: VISIT_SUPPORT_CODES,
+    width: '150px',
+    fallbackLabels: { '521211': '1時間未満', '521212': '1時間以上' },
+  },
+  { key: 'homeLifeSupportAddition', header: '在宅時生活支援サービス加算', codes: ['521241'], width: '100px' },
+  { key: 'socialLifeSupportAddition', header: '社会生活支援特別加算', codes: ['521251'], width: '95px' },
+  {
+    key: 'medicalLinkAddition',
+    header: '医療連携体制加算',
+    codes: MEDICAL_LINK_CODES,
+    width: '165px',
+    fallbackLabels: {
+      '521261': '(I)', '521262': '(II)', '521263': '(III)',
+      '521264': '(IV)(1人)', '521265': '(IV)(2人)', '521266': '(IV)(3〜8人)',
+      '521267': '(V)', '521268': '(VI)', '521269': '(VII)',
+    },
+  },
+  { key: 'suctionAddition', header: '喀痰吸引等実施加算', codes: [SUCTION_CODE], width: '90px' },
+  { key: 'employmentLinkAddition', header: '就労移行連携加算', codes: ['521281'], width: '90px' },
+  { key: 'communityCollabAddition', header: '地域協働加算', codes: ['521291'], width: '85px' },
 ];
 
+export const DAILY_MEMBER_ADDITION_CODES = DAILY_ADDITION_COLUMNS.flatMap(c => c.codes);
+const INITIAL_ADDITION_CODE = '521201';
+const INITIAL_ADDITION_TOOLTIP = '過去3か月に同一事業所の利用実績がない場合にのみチェック可（利用開始日から30日以内のみ算定）';
+
 export function DailyWorkRecordPage(props: DailyWorkRecordPageProps = {}) {
-  const [additionOptions, setAdditionOptions] = useState<{ value: string; label: string }[]>([]);
+  const [rewardNameByCode, setRewardNameByCode] = useState<Record<string, string>>({});
   useEffect(() => {
     supabase
       .from('reward_items')
@@ -37,13 +67,12 @@ export function DailyWorkRecordPage(props: DailyWorkRecordPageProps = {}) {
       .eq('service_type_id', B_TYPE_SERVICE_TYPE_ID)
       .in('code', DAILY_MEMBER_ADDITION_CODES)
       .then(({ data }) => {
-        const rows = (data || []) as { code: string; name: string }[];
-        setAdditionOptions(
-          DAILY_MEMBER_ADDITION_CODES
-            .map(code => rows.find(r => (r.code || '').trim() === code))
-            .filter((r): r is { code: string; name: string } => Boolean(r))
-            .map(r => ({ value: r.code.trim(), label: r.name }))
-        );
+        const map: Record<string, string> = {};
+        ((data || []) as { code: string; name: string }[]).forEach(r => {
+          const code = (r.code || '').trim();
+          if (code) map[code] = r.name || '';
+        });
+        setRewardNameByCode(map);
       });
   }, []);
 
@@ -611,32 +640,139 @@ export function DailyWorkRecordPage(props: DailyWorkRecordPageProps = {}) {
       })
     },
     {
-      key: 'memberAdditionCodes',
-      header: '個別加算',
+      key: 'initialAddition',
+      header: '初期加算',
       sortable: false,
       editable: () => !isConfirmed,
+      inputType: 'checkbox',
       render: (item: any, draftData: any[], updateData: (newData: any[]) => void) => {
         if (!item.isFirstInUser) return null;
+        const codes: string[] = Array.isArray(item.memberAdditionCodes) ? item.memberAdditionCodes : [];
+        const checked = codes.includes(INITIAL_ADDITION_CODE);
         return (
-          <div style={{ minWidth: '180px' }}>
-            <MultiSelectDropdown
-              options={additionOptions}
-              value={Array.isArray(item.memberAdditionCodes) ? item.memberAdditionCodes : []}
+          <Tooltip text={INITIAL_ADDITION_TOOLTIP} style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', width: '100%' }}>
+            <Input
+              type="checkbox"
               disabled={isConfirmed}
-              placeholder="なし"
-              onChange={(next) => {
-                const newDrafts = draftData.map(d => d.userId === item.userId ? { ...d, memberAdditionCodes: next } : d);
+              checked={checked}
+              onChange={(e) => {
+                const nextVal = e.target.checked;
+                const newDrafts = draftData.map(d => {
+                  if (d.userId !== item.userId) return d;
+                  const cur: string[] = Array.isArray(d.memberAdditionCodes) ? d.memberAdditionCodes : [];
+                  const rest = cur.filter(c => c !== INITIAL_ADDITION_CODE);
+                  return { ...d, memberAdditionCodes: nextVal ? [...rest, INITIAL_ADDITION_CODE] : rest };
+                });
                 updateData(newDrafts);
               }}
+              style={{ cursor: isConfirmed ? 'not-allowed' : 'pointer' }}
             />
-          </div>
+          </Tooltip>
         );
       },
       style: (item: any) => ({
         borderBottom: item.isLastInUser ? undefined : 'none',
-        width: '200px'
+        textAlign: 'center',
+        width: '75px'
       })
     },
+    ...DAILY_ADDITION_COLUMNS.map((def): Column<any> => {
+      const isSelect = def.codes.length > 1;
+
+      if (isSelect) {
+        const options = [
+          { value: '', label: 'なし' },
+          ...def.codes.map(code => {
+            const fullName = rewardNameByCode[code] || '';
+            const suffix = fullName.startsWith(def.header) ? fullName.slice(def.header.length).trim() : fullName;
+            return { value: code, label: suffix || def.fallbackLabels?.[code] || code };
+          }),
+        ];
+
+        return {
+          key: def.key,
+          header: def.header,
+          sortable: false,
+          editable: () => !isConfirmed,
+          inputType: 'select',
+          render: (item: any, draftData: any[], updateData: (newData: any[]) => void) => {
+            if (!item.isFirstInUser) return null;
+            const codes: string[] = Array.isArray(item.memberAdditionCodes) ? item.memberAdditionCodes : [];
+            const selected = def.codes.find(c => codes.includes(c)) || '';
+            return (
+              <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', width: '100%' }}>
+                <Select
+                  disabled={isConfirmed}
+                  value={selected}
+                  options={options}
+                  onChange={(e) => {
+                    const nextCode = e.target.value;
+                    const newDrafts = draftData.map(d => {
+                      if (d.userId !== item.userId) return d;
+                      const cur: string[] = Array.isArray(d.memberAdditionCodes) ? d.memberAdditionCodes : [];
+                      let rest = cur.filter(c => !def.codes.includes(c));
+                      // 医療連携体制加算を選択した場合は同一日併算定不可の喀痰吸引等実施加算を自動解除
+                      if (def.key === 'medicalLinkAddition' && nextCode) {
+                        rest = rest.filter(c => c !== SUCTION_CODE);
+                      }
+                      return { ...d, memberAdditionCodes: nextCode ? [...rest, nextCode] : rest };
+                    });
+                    updateData(newDrafts);
+                  }}
+                  style={{ width: '100%' }}
+                />
+              </div>
+            );
+          },
+          style: (item: any) => ({
+            borderBottom: item.isLastInUser ? undefined : 'none',
+            textAlign: 'center',
+            width: def.width,
+          }),
+        };
+      }
+
+      const targetCode = def.codes[0];
+      return {
+        key: def.key,
+        header: def.header,
+        sortable: false,
+        editable: () => !isConfirmed,
+        inputType: 'checkbox',
+        render: (item: any, draftData: any[], updateData: (newData: any[]) => void) => {
+          if (!item.isFirstInUser) return null;
+          const codes: string[] = Array.isArray(item.memberAdditionCodes) ? item.memberAdditionCodes : [];
+          const hasMedicalLink = targetCode === SUCTION_CODE && MEDICAL_LINK_CODES.some(c => codes.includes(c));
+          const checked = !hasMedicalLink && codes.includes(targetCode);
+          const disabled = isConfirmed || hasMedicalLink;
+          return (
+            <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', width: '100%' }}>
+              <Input
+                type="checkbox"
+                disabled={disabled}
+                checked={checked}
+                onChange={(e) => {
+                  const nextVal = e.target.checked;
+                  const newDrafts = draftData.map(d => {
+                    if (d.userId !== item.userId) return d;
+                    const cur: string[] = Array.isArray(d.memberAdditionCodes) ? d.memberAdditionCodes : [];
+                    const rest = cur.filter(c => c !== targetCode);
+                    return { ...d, memberAdditionCodes: nextVal ? [...rest, targetCode] : rest };
+                  });
+                  updateData(newDrafts);
+                }}
+                style={{ cursor: disabled ? 'not-allowed' : 'pointer' }}
+              />
+            </div>
+          );
+        },
+        style: (item: any) => ({
+          borderBottom: item.isLastInUser ? undefined : 'none',
+          textAlign: 'center',
+          width: def.width,
+        }),
+      };
+    }),
     {
       key: 'remarks',
       header: TABLE_COLUMNS.SPECIAL_ACTIONS,

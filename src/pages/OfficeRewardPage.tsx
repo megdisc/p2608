@@ -24,6 +24,15 @@ const NOTIFICATION_GROUPS: NotificationGroup[] = [
   { key: 'meal_provision', header: '食事提供体制加算', codes: ['521141'] },
   { key: 'transport_type', header: '送迎加算', codes: ['521111', '521112', '521113', '521114'] },
   { key: 'community_collaboration', header: '地域協働加算', codes: ['521291'] },
+  { key: 'social_life_support', header: '社会生活支援特別加算', codes: ['521251'] },
+  { key: 'medical_collaboration_7', header: '医療連携体制加算', codes: ['521269'] },
+  // 減算（届出が必要な体制減算。請求への反映は減算判定機能で別途実装）
+  { key: 'staff_shortage', header: 'サービス提供職員欠如減算', codes: ['521192', '521195'] },
+  { key: 'manager_shortage', header: 'サービス管理責任者欠如減算', codes: ['521193', '521196'] },
+  { key: 'restraint_not_implemented', header: '身体拘束廃止未実施減算', codes: ['521197'] },
+  { key: 'abuse_prevention_not_implemented', header: '虐待防止措置未実施減算', codes: ['521198'] },
+  { key: 'bcp_not_established', header: '業務継続計画未策定減算', codes: ['521199'] },
+  { key: 'info_disclosure_not_reported', header: '情報公表未報告減算', codes: ['521200'] },
 ];
 
 const MANAGED_B_TYPE_CODES = new Set<string>(NOTIFICATION_GROUPS.flatMap(g => g.codes));
@@ -67,7 +76,7 @@ const buildOptions = (group: NotificationGroup, items: RewardItemMinimal[]) => [
     .filter((ri): ri is RewardItemMinimal => Boolean(ri))
     .map(ri => {
       const suffix = ri.name.startsWith(group.header) ? ri.name.slice(group.header.length).trim() : ri.name;
-      return { value: ri.code, label: suffix || '届出あり' };
+      return { value: ri.code, label: suffix || (group.header.endsWith('減算') ? '該当' : '届出あり') };
     }),
 ];
 

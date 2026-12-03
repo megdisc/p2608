@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { DataPage, type Column } from '../components';
+import { DataPage, DateDisplay, type Column } from '../components';
 import { useAlert } from '../contexts';
 import { TABLE_COLUMNS } from '../constants';
 import type { RegionalGradeTableItem } from '../types';
@@ -51,14 +51,14 @@ export function RegionalGradePage() {
       header: TABLE_COLUMNS.SERVICE_TYPE_VALID_FROM,
       sortable: true,
       style: { width: '130px', textAlign: 'center' },
-      render: (item: RegionalGradeTableItem) => item.valid_from || '-',
+      render: (item: RegionalGradeTableItem) => <DateDisplay value={item.valid_from} fallback="-" />,
     },
     {
       key: 'valid_to',
       header: TABLE_COLUMNS.SERVICE_TYPE_VALID_TO,
       sortable: true,
       style: { width: '130px', textAlign: 'center' },
-      render: (item: RegionalGradeTableItem) => item.valid_to || '-',
+      render: (item: RegionalGradeTableItem) => <DateDisplay value={item.valid_to} fallback="-" />,
     },
   ];
 

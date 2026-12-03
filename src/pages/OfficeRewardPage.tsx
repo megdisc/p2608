@@ -3,7 +3,7 @@ import { DataPage, Button, type Column } from '../components';
 import { supabase } from '../lib';
 import { useAlert } from '../contexts';
 import { TABLE_COLUMNS, MESSAGES, BUTTON_LABELS } from '../constants';
-import { getCurrentJSTDateOnly, recomputeHistoryPeriods } from '../utils';
+import { getCurrentJSTDateOnly, recomputeHistoryPeriods, findDuplicatePeriodStartDates } from '../utils';
 import type { OfficeTableItem, ServiceTypeTableItem, OfficeServiceTypeSettingTableItem } from '../types';
 
 const B_TYPE_SERVICE_TYPE_ID = '11111111-0000-0000-0000-000000000001';
@@ -323,7 +323,6 @@ export function OfficeRewardPage() {
         editable: false,
         inputType: 'date',
         style: { width: '140px' },
-        render: (subItem: OfficeRewardHistoryItem) => subItem.valid_to || '-',
       },
       ...NOTIFICATION_GROUPS.map(group => {
         const options = buildOptions(group, rewardItems);
@@ -348,6 +347,28 @@ export function OfficeRewardPage() {
 
   const handleBatchSave = async (drafts: OfficeServiceTypeRewardGroup[], deletedIds: string[]) => {
     try {
+      const deletedSet = new Set(deletedIds);
+
+      // 0. 保存前バリデーション（削除実行前に未入力・同一開始日重複を検出）
+      for (const group of drafts) {
+        const activeRewards = (group.rewards || []).filter(r => !deletedSet.has(r.id));
+        if (activeRewards.length === 0) continue;
+
+        if (activeRewards.some(r => !String(r.valid_from || '').trim())) {
+          throw new Error(`${group.office_name}（${group.service_type_name}）の適用開始日を入力してください`);
+        }
+
+        const duplicateDates = findDuplicatePeriodStartDates(activeRewards, {
+          fromKey: 'valid_from',
+          deletedIds: deletedSet,
+        });
+        if (duplicateDates.length > 0) {
+          throw new Error(
+            `${group.office_name}（${group.service_type_name}）で同じ適用開始日（${duplicateDates.join(', ')}）が重複しています`
+          );
+        }
+      }
+
       // サービスコード -> reward_item_id のマップを構築
       const codeToRewardId = new Map<string, string>();
       rewardItems.forEach(ri => {

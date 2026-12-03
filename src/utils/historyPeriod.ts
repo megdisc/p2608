@@ -17,6 +17,34 @@ export type HistoryPeriodOptions = {
 };
 
 /**
+ * 同じ親エンティティに紐づく有効履歴の中で、重複している適用開始日を昇順で返す。
+ */
+export function findDuplicatePeriodStartDates<T extends Record<string, any>>(
+  records: T[],
+  options?: Pick<HistoryPeriodOptions, 'fromKey' | 'deletedIds'>
+): string[] {
+  if (!records || records.length === 0) return [];
+  const sample = records[0] || {};
+  const fromKey = options?.fromKey || ('valid_from' in sample ? 'valid_from' : 'validFrom');
+  const deletedSet = options?.deletedIds instanceof Set
+    ? options.deletedIds
+    : new Set(options?.deletedIds || []);
+
+  const counts = new Map<string, number>();
+  records.forEach(r => {
+    if (deletedSet.has(r.id)) return;
+    const val = String(r[fromKey] || '').trim();
+    if (!val) return;
+    counts.set(val, (counts.get(val) || 0) + 1);
+  });
+
+  return Array.from(counts.entries())
+    .filter(([, count]) => count > 1)
+    .map(([date]) => date)
+    .sort();
+}
+
+/**
  * 期間履歴レコードの適用開始日・適用終了日を自動計算・連動させる共通ロジック。
  * 
  * 同じ親エンティティ（事業所・支援種別、または利用者）に紐づく複数の期間履歴レコードがある場合、
@@ -60,8 +88,9 @@ export function recomputeHistoryPeriods<T extends Record<string, any>>(
       computedToMap.set(curr.id, curr[toKey] ? curr[toKey] : null);
     } else {
       const next = sortedActive[i + 1];
+      const currFrom = curr[fromKey];
       const nextFrom = next[fromKey];
-      if (nextFrom) {
+      if (nextFrom && (!currFrom || nextFrom > currFrom)) {
         computedToMap.set(curr.id, getPreviousDay(nextFrom));
       } else {
         computedToMap.set(curr.id, curr[toKey] || null);

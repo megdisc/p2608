@@ -11,6 +11,8 @@ import {
 } from '../utils/subtractionJudgement';
 import type { RegionalGradeTableItem, ServiceTypeTableItem } from '../types';
 
+const B_TYPE_SERVICE_TYPE_ID = '11111111-0000-0000-0000-000000000001';
+
 /** 事業所の体制届出が算定要件となる利用者個別加算（日報入力分） */
 const NOTIFICATION_REQUIRED_MEMBER_CODES = new Set<string>([
   '521251', // 社会生活支援特別加算
@@ -269,6 +271,7 @@ export function useServiceBilling(selectedOfficeId: string | null, initialMonth?
           certsRes,
           officeServiceTypeRes,
           officeRewardRes,
+          officeRewardSummariesRes,
           _memberRewardRes,
           rewardItemsRes,
           baseRewardRes,
@@ -284,10 +287,11 @@ export function useServiceBilling(selectedOfficeId: string | null, initialMonth?
           supabase.from('member_recipient_certificates').select('*'),
           supabase.from('office_service_type_settings').select('*'),
           supabase.from('office_reward_settings').select('*'),
+          supabase.from('office_reward_setting_summaries').select('*').eq('service_type_id', B_TYPE_SERVICE_TYPE_ID),
           supabase.from('member_reward_settings').select('*'),
           supabase.from('reward_items').select('*'),
           supabase.from('base_reward_items').select('*'),
-          supabase.from('service_provision_system_snapshot').select('*').eq('target_period', monthStr),
+          supabase.from('service_provision_system_snapshot').select('*').eq('target_period', monthStr).eq('service_type_id', B_TYPE_SERVICE_TYPE_ID),
           supabase.from('member_support_plans').select('*').or('is_deleted.eq.false,is_deleted.is.null'),
           supabase.from('entity_address_settings').select('owner_id, address_id, is_primary').eq('owner_type', 'office'),
           supabase.from('addresses').select('id, prefecture, city').or('is_deleted.eq.false,is_deleted.is.null'),
@@ -357,7 +361,6 @@ export function useServiceBilling(selectedOfficeId: string | null, initialMonth?
         });
 
         // 事業所の利用定員（定員規模別加算の区分判定用）：支援種別ごとの有効期間付き履歴から対象月のB型定員を解決
-        const bTypeServiceTypeId = '11111111-0000-0000-0000-000000000001';
         const capacityPeriods: ServiceTypeCapacityPeriod[] = (officeServiceTypeRes.data || []).map((r: any) => ({
           office_id: r.office_id,
           service_type_id: r.service_type_id,
@@ -369,7 +372,7 @@ export function useServiceBilling(selectedOfficeId: string | null, initialMonth?
         const capacityByOffice = new Map<string, number>();
         const capacityOfficeIds = new Set(capacityPeriods.map(p => p.office_id).filter(Boolean) as string[]);
         capacityOfficeIds.forEach(oid => {
-          const cap = resolveCapacityForMonth(capacityPeriods, monthStr, oid, bTypeServiceTypeId);
+          const cap = resolveCapacityForMonth(capacityPeriods, monthStr, oid, B_TYPE_SERVICE_TYPE_ID);
           if (cap > 0) capacityByOffice.set(oid, cap);
         });
 
@@ -378,7 +381,7 @@ export function useServiceBilling(selectedOfficeId: string | null, initialMonth?
         // B型の加算・減算マスタ（サービスコード → 項目）
         const bTypeItemByCode = new Map<string, any>(
           (rewardItemsRes.data || [])
-            .filter((r: any) => r.service_type_id === '11111111-0000-0000-0000-000000000001')
+            .filter((r: any) => r.service_type_id === B_TYPE_SERVICE_TYPE_ID)
             .map((r: any) => [String(r.code || '').trim(), r])
         );
         const supportPlansAvailable = !supportPlansRes.error;
@@ -394,25 +397,78 @@ export function useServiceBilling(selectedOfficeId: string | null, initialMonth?
         });
         const defaultSnapshot = (systemSnapshotRes.data || []).find((s: any) => !officeId || s.office_id === officeId);
 
-        // 対象月に有効な事業所体制届出を事業所ID別にグルーピング（全事業所表示時の重複加算を防止）
+        // 対象月に有効な事業所体制届出（B型）を事業所ID別に解決
+        // ・多機能型事業所での他支援種別混入を防ぐため service_type_id = B型 で絞り込む
+        // ・月途中で届出履歴が切り替わった場合の二重計上や、届出全解除（詳細0件履歴）の見落としを防ぐため、
+        //   summaries を基準に対象月と重なる最新1履歴(summary_id)のみを採用する
+        const latestSummaryIdByOffice = new Map<string, string>();
+        const summaryCandidatesByOffice = new Map<string, any[]>();
+        (officeRewardSummariesRes.data || []).forEach((s: any) => {
+          if (!s.office_id) return;
+          if (officeId && s.office_id !== officeId) return;
+          if (s.valid_from && s.valid_from >= periodNextStartDate) return;
+          if (s.valid_to && s.valid_to < periodStartDate) return;
+          const list = summaryCandidatesByOffice.get(s.office_id) || [];
+          list.push(s);
+          summaryCandidatesByOffice.set(s.office_id, list);
+        });
+        summaryCandidatesByOffice.forEach((list, oid) => {
+          const latest = [...list].sort((a, b) => {
+            const fromDiff = String(b.valid_from || '').localeCompare(String(a.valid_from || ''));
+            if (fromDiff !== 0) return fromDiff;
+            return String(b.updated_at || b.created_at || '').localeCompare(String(a.updated_at || a.created_at || ''));
+          })[0];
+          if (latest?.id) latestSummaryIdByOffice.set(oid, String(latest.id));
+        });
+
         const officeRewardsByOffice = new Map<string, any[]>();
-        const officeRewardSeenIds = new Map<string, Set<string>>();
+        const historyBucketsByOffice = new Map<
+          string,
+          Map<string, { validFrom: string; updatedAt: string; items: Map<string, any> }>
+        >();
         (officeRewardRes.data || []).forEach((r: any) => {
           if (officeId && r.office_id !== officeId) return;
+          if (!r.office_id) return;
+          if (r.service_type_id && r.service_type_id !== B_TYPE_SERVICE_TYPE_ID) return;
           if (r.valid_from && r.valid_from >= periodNextStartDate) return;
           if (r.valid_to && r.valid_to < periodStartDate) return;
 
+          // summaries から最新履歴が確定している事業所は、その summary_id のみ採用（詳細0件履歴への切替も正確に反映）
+          const targetSummaryId = latestSummaryIdByOffice.get(r.office_id);
+          if (targetSummaryId && r.summary_id && String(r.summary_id) !== targetSummaryId) return;
+
           const item = rewardItemMap.get(r.reward_item_id);
-          if (!item || !r.office_id) return;
+          if (!item) return;
+          if (item.service_type_id && item.service_type_id !== B_TYPE_SERVICE_TYPE_ID) return;
 
-          const seen = officeRewardSeenIds.get(r.office_id) || new Set<string>();
-          if (seen.has(item.id)) return;
-          seen.add(item.id);
-          officeRewardSeenIds.set(r.office_id, seen);
+          let officeBuckets = historyBucketsByOffice.get(r.office_id);
+          if (!officeBuckets) {
+            officeBuckets = new Map();
+            historyBucketsByOffice.set(r.office_id, officeBuckets);
+          }
 
-          const list = officeRewardsByOffice.get(r.office_id) || [];
-          list.push(item);
-          officeRewardsByOffice.set(r.office_id, list);
+          const historyKey = String(r.summary_id || r.valid_from || '__default__');
+          let bucket = officeBuckets.get(historyKey);
+          if (!bucket) {
+            bucket = {
+              validFrom: String(r.valid_from || ''),
+              updatedAt: String(r.updated_at || r.created_at || ''),
+              items: new Map<string, any>(),
+            };
+            officeBuckets.set(historyKey, bucket);
+          }
+          bucket.items.set(item.id, item);
+        });
+
+        historyBucketsByOffice.forEach((officeBuckets, oid) => {
+          const latestBucket = Array.from(officeBuckets.values()).sort((a, b) => {
+            const fromDiff = b.validFrom.localeCompare(a.validFrom);
+            if (fromDiff !== 0) return fromDiff;
+            return b.updatedAt.localeCompare(a.updatedAt);
+          })[0];
+          if (latestBucket) {
+            officeRewardsByOffice.set(oid, Array.from(latestBucket.items.values()));
+          }
         });
 
         const rows: ServiceBillingRow[] = relevantMembers.map(member => {

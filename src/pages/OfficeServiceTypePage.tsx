@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import { DataPage, Button, type Column } from '../components';
 import { supabase } from '../lib';
 import { useAlert } from '../contexts';
-import { getCurrentJSTDateOnly, recomputeHistoryPeriods } from '../utils';
+import { getCurrentJSTDateOnly, recomputeHistoryPeriods, findDuplicatePeriodStartDates } from '../utils';
 import {
   MESSAGES,
   TABLE_COLUMNS,
@@ -364,6 +364,38 @@ export function OfficeServiceTypePage() {
   const handleBatchSave = async (drafts: OfficeServiceTypeGroup[], deletedIds: string[] = []) => {
     try {
       const deletedSet = new Set(deletedIds);
+
+      // 0. 保存前バリデーション（削除実行前に未入力・グループ重複・同一開始日重複を検出）
+      const seenGroupKeys = new Set<string>();
+      for (const group of drafts) {
+        if (deletedSet.has(group.id)) continue;
+        const subItems = (group.serviceTypes || []).filter(st => !deletedSet.has(st.id));
+        if (subItems.length === 0) continue;
+
+        if (!group.office_id || !group.service_type_id) {
+          throw new Error('事業所と支援種別を選択してください');
+        }
+
+        const groupKey = `${group.office_id}__${group.service_type_id}`;
+        if (seenGroupKeys.has(groupKey)) {
+          throw new Error(`${group.name}（${group.service_type_name}）が重複しています`);
+        }
+        seenGroupKeys.add(groupKey);
+
+        if (subItems.some(st => !String(st.valid_from || '').trim())) {
+          throw new Error(`${group.name}（${group.service_type_name}）の適用開始日を入力してください`);
+        }
+
+        const duplicateDates = findDuplicatePeriodStartDates(subItems, {
+          fromKey: 'valid_from',
+          deletedIds: deletedSet,
+        });
+        if (duplicateDates.length > 0) {
+          throw new Error(
+            `${group.name}（${group.service_type_name}）で同じ適用開始日（${duplicateDates.join(', ')}）が重複しています`
+          );
+        }
+      }
 
       // 1. 削除処理（detail ID のみ対象：グループIDは '__' や 'NEW-GRP-' を含むため除外）
       const detailIdsToDelete = deletedIds.filter(id => !id.includes('__') && !id.startsWith('NEW-GRP-'));

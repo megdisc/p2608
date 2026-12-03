@@ -1,6 +1,6 @@
 import { useState, useCallback } from 'react';
 import { supabase } from '../lib';
-import { recomputeHistoryPeriods } from '../utils';
+import { recomputeHistoryPeriods, findDuplicatePeriodStartDates } from '../utils';
 import type { MemberSupportPlanItem } from '../types';
 
 export type MemberSupportPlanGridRow = {
@@ -82,6 +82,25 @@ export function useSupportPlans() {
   const batchSaveSupportPlans = async (drafts: MemberSupportPlanGridRow[], deletedIds: string[]) => {
     try {
       const nowIso = new Date().toISOString();
+      const deletedSet = new Set(deletedIds);
+
+      // 0. 保存前バリデーション（削除実行前に未入力・同一開始日重複を検出）
+      for (const draft of drafts) {
+        const activePlans = (draft.plans || []).filter(p => !deletedSet.has(p.id));
+        if (activePlans.length === 0) continue;
+
+        if (activePlans.some(p => !String(p.validFrom || '').trim())) {
+          throw new Error(`${draft.name}の適用開始日を入力してください`);
+        }
+
+        const duplicateDates = findDuplicatePeriodStartDates(activePlans, {
+          fromKey: 'validFrom',
+          deletedIds: deletedSet,
+        });
+        if (duplicateDates.length > 0) {
+          throw new Error(`${draft.name}で同じ適用開始日（${duplicateDates.join(', ')}）が重複しています`);
+        }
+      }
 
       if (deletedIds.length > 0) {
         const planIdsToDelete = deletedIds.filter(id => !id.startsWith('PLN-') && id.includes('-'));

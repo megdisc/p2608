@@ -1341,10 +1341,10 @@ export function ScreenCompositionPage() {
     },
     {
       category: '7. 月次実績の記録',
-      subCategory: '7.2. 事業所体制減算【新設案】',
-      physicalName: 'office_monthly_subtractions',
+      subCategory: '7.2. 事業所体制',
+      physicalName: 'office_subtraction_records',
       tableType: 'レコード',
-      logicalName: '事業所月次体制減算',
+      logicalName: '事業所体制減算レコード',
       description: '各事業所の支援種別ごとに、対象月における事業所体制減算（定員超過・人員欠如・サビ管欠如の自動判定／手動上書き、および身体拘束・虐待防止・BCP・情報公表の手動確認）の適用有無を管理する月次確認レコード。一意制約: (office_id, service_type_id, target_period, reward_item_id)。（「体制減算」画面で管理・サービス費用算定の参照元）',
       status: 'added',
       columns: [

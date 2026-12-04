@@ -61,7 +61,7 @@ const isMissingTableError = (err: any): boolean => {
   return (
     code === '42P01' ||
     code === 'PGRST205' ||
-    msg.includes('office_monthly_subtractions') && (msg.includes('does not exist') || msg.includes('schema cache'))
+    msg.includes('office_subtraction_records') && (msg.includes('does not exist') || msg.includes('schema cache'))
   );
 };
 
@@ -94,7 +94,7 @@ export function OfficeSubtractionPage() {
         .gte('target_period', start3m)
         .lt('target_period', endNext);
       let savedSubQuery = supabase
-        .from('office_monthly_subtractions')
+        .from('office_subtraction_records')
         .select('*')
         .eq('target_period', currentMonth);
 
@@ -145,7 +145,7 @@ export function OfficeSubtractionPage() {
       // 保存済み月次体制減算（マイグレーション未適用時はエラーにせず空配列扱い）
       const savedRows: any[] = !savedSubRes.error && savedSubRes.data ? savedSubRes.data : [];
       if (savedSubRes.error && !isMissingTableError(savedSubRes.error)) {
-        console.warn('office_monthly_subtractions error:', savedSubRes.error);
+        console.warn('office_subtraction_records error:', savedSubRes.error);
       }
 
       // 事業所×支援種別ごとの定員履歴
@@ -471,11 +471,11 @@ export function OfficeSubtractionPage() {
 
       if (payloads.length > 0) {
         const { error } = await supabase
-          .from('office_monthly_subtractions')
+          .from('office_subtraction_records')
           .upsert(payloads, { onConflict: 'office_id,service_type_id,target_period,reward_item_id' });
         if (error) {
           if (isMissingTableError(error)) {
-            showAlert('事業所月次体制減算テーブル（office_monthly_subtractions）のマイグレーション未適用のため、DB保存はマイグレーション作成後に有効になります', 'error');
+            showAlert('事業所体制減算レコード（office_subtraction_records）のマイグレーション未適用のため、DB保存はマイグレーション作成後に有効になります', 'error');
             return;
           }
           throw error;

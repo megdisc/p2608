@@ -1634,7 +1634,6 @@ SELECT
 FROM public.service_provision_system_snapshot s
 ON CONFLICT DO NOTHING;
 
-
 -- 26. 利用者例外利用予定 (member_exception_schedules)
 INSERT INTO public.member_exception_schedules (office_id, member_id, target_date, is_scheduled, status, start_time, end_time, break_minutes, has_meal, has_pickup, has_dropoff, remarks) VALUES
 -- 江口春奈: 10/15 定期通院のため遅刻通所（11:00〜15:30）
@@ -1752,5 +1751,28 @@ SELECT
   1 AS part_time_count
 FROM public.service_provision_system_snapshot s
 ON CONFLICT DO NOTHING;
+
+-- 30. 事業所体制減算レコード (office_subtraction_records：各事業所の2026年4月〜10月分・手動確認4項目の初期確認済データ)
+INSERT INTO public.office_subtraction_records (
+  office_id, service_type_id, target_period, reward_item_id, is_applied, judgement_source, target_dates
+)
+SELECT
+  o.id AS office_id,
+  '11111111-0000-0000-0000-000000000001'::uuid AS service_type_id,
+  m.target_period,
+  ri.id AS reward_item_id,
+  false AS is_applied,
+  'manual' AS judgement_source,
+  NULL::date[] AS target_dates
+FROM public.offices o
+CROSS JOIN (
+  VALUES ('2026-04'), ('2026-05'), ('2026-06'), ('2026-07'), ('2026-08'), ('2026-09'), ('2026-10')
+) AS m(target_period)
+JOIN public.reward_items ri
+  ON ri.service_type_id = '11111111-0000-0000-0000-000000000001'::uuid
+ AND ri.code IN ('521197', '521198', '521199', '521200')
+WHERE o.is_deleted = false
+ON CONFLICT (office_id, service_type_id, target_period, reward_item_id) DO NOTHING;
+
 
 

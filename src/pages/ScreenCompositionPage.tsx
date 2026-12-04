@@ -1345,7 +1345,7 @@ export function ScreenCompositionPage() {
       physicalName: 'office_subtraction_records',
       tableType: 'レコード',
       logicalName: '事業所体制減算レコード',
-      description: '各事業所の支援種別ごとに、対象月における事業所体制減算（定員超過・人員欠如・サビ管欠如の自動判定／手動上書き、および身体拘束・虐待防止・BCP・情報公表の手動確認）の適用有無を管理する月次確認レコード。一意制約: (office_id, service_type_id, target_period, reward_item_id)。（「体制減算」画面で管理・サービス費用算定の参照元）',
+      description: '各事業所の支援種別ごとに、対象月における事業所体制減算の適用有無を管理する月次確認レコード。定員超過・サービス提供職員欠如・サービス管理責任者欠如の3系統は実績から自動算定（UI変更不可）、身体拘束・虐待防止・BCP・情報公表の4項目は手動チェックで管理。一意制約: (office_id, service_type_id, target_period, reward_item_id)。（「体制減算」画面で管理・サービス費用算定の参照元）',
       status: 'added',
       columns: [
         { name: 'id', desc: '月次減算記録ID（UUID, PK）', status: 'added' },
@@ -1353,10 +1353,9 @@ export function ScreenCompositionPage() {
         { name: 'service_type_id', desc: '支援種別ID（FK -> service_types.id）', status: 'added' },
         { name: 'target_period', desc: '対象年月（YYYY-MM）', status: 'added' },
         { name: 'reward_item_id', desc: '減算項目ID（FK -> reward_items.id。item_category = office_subtraction の各サービスコード：30%/50%区分も一意に識別）', status: 'added' },
-        { name: 'is_applied', desc: '減算適用フラグ（boolean。true: 減算該当 / false: 該当なし・自動判定の上書き解除も保持）', status: 'added' },
-        { name: 'judgement_source', desc: '判定元区分（auto: 日報・出勤簿からの自動判定 / manual: 手動確認・上書き）', status: 'added' },
+        { name: 'is_applied', desc: '減算適用フラグ（boolean。true: 減算該当 / false: 該当なし）', status: 'added' },
+        { name: 'judgement_source', desc: '判定元区分（auto: 日報・出勤簿・勤務形態からの自動判定 / manual: 手動チェック入力）', status: 'added' },
         { name: 'target_dates', desc: '適用対象日配列（date[]。定員超過利用減算の1日単位超過時のみ該当日の配列を保持、月全日適用時はNULL）', status: 'added' },
-        { name: 'remarks', desc: '確認メモ・判定根拠', status: 'added' },
         { name: 'created_at', desc: '作成日時', status: 'added' },
         { name: 'updated_at', desc: '更新日時', status: 'added' }
       ]

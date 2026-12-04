@@ -6,6 +6,7 @@ import {
   judgeSupportPlanSubtraction,
   resolveCapacityForMonth,
   getCapacityTierIndex,
+  SUBTRACTION_CODES,
   DEFAULT_SUBTRACTION_RATES,
   type SupportPlanPeriod,
   type ServiceTypeCapacityPeriod,
@@ -270,6 +271,7 @@ export function useServiceBilling(selectedOfficeId: string | null, initialMonth?
           certsRes,
           officeRewardRes,
           officeRewardSummariesRes,
+          officeSubtractionsRes,
           _memberRewardRes,
           rewardItemsRes,
           baseRewardRes,
@@ -285,6 +287,7 @@ export function useServiceBilling(selectedOfficeId: string | null, initialMonth?
           supabase.from('member_recipient_certificates').select('*'),
           supabase.from('office_reward_settings').select('*'),
           supabase.from('office_reward_setting_summaries').select('*').eq('service_type_id', B_TYPE_SERVICE_TYPE_ID),
+          supabase.from('office_subtraction_records').select('*').eq('target_period', monthStr).eq('service_type_id', B_TYPE_SERVICE_TYPE_ID).eq('is_applied', true),
           supabase.from('member_reward_settings').select('*'),
           supabase.from('reward_items').select('*'),
           supabase.from('base_reward_items').select('*'),
@@ -398,6 +401,39 @@ export function useServiceBilling(selectedOfficeId: string | null, initialMonth?
           console.warn('個別支援計画を取得できないため、個別支援計画未作成減算を判定できません:', supportPlansRes.error);
         }
         const allSupportPlans: any[] = supportPlansAvailable ? (supportPlansRes.data || []) : [];
+
+        // 対象月の事業所体制減算レコード（office_subtraction_records）を事業所ID別にマップ化
+        type ActiveOfficeSubtraction = {
+          rewardItemId: string;
+          code: string;
+          name: string;
+          rate: number;
+          targetDates: Set<string> | null;
+        };
+        const officeSubtractionsByOffice = new Map<string, ActiveOfficeSubtraction[]>();
+        if (!officeSubtractionsRes.error && officeSubtractionsRes.data) {
+          (officeSubtractionsRes.data || []).forEach((rec: any) => {
+            if (!rec.office_id || !rec.is_applied) return;
+            if (officeId && rec.office_id !== officeId) return;
+            const item = rewardItemMap.get(rec.reward_item_id);
+            if (!item) return;
+            const code = String(item.code || '').trim();
+            const rate = Number(item.calc_rate) > 0 ? Number(item.calc_rate) : (DEFAULT_SUBTRACTION_RATES[code] || 0);
+            if (rate <= 0) return;
+            const targetDates = Array.isArray(rec.target_dates) && rec.target_dates.length > 0
+              ? new Set<string>(rec.target_dates.map((d: any) => String(d).substring(0, 10)))
+              : null;
+            const list = officeSubtractionsByOffice.get(rec.office_id) || [];
+            list.push({
+              rewardItemId: item.id,
+              code,
+              name: item.name || `事業所体制減算（${rate}%）`,
+              rate,
+              targetDates,
+            });
+            officeSubtractionsByOffice.set(rec.office_id, list);
+          });
+        }
 
         // サービス提供体制スナップショットを事業所ID別にマップ化
         const snapshotByOffice = new Map<string, any>();
@@ -785,15 +821,51 @@ export function useServiceBilling(selectedOfficeId: string | null, initialMonth?
             });
           }
 
-          // 4. 利用者個別減算（個別支援計画未作成減算：減算適用1〜2月目30%／3月目以降50%を自動判定）
+          // 4a. 事業所体制減算（office_subtraction_records：定員超過・職員欠如・サビ管欠如・身体拘束・虐待防止・BCP・情報公表）
           let subtractionUnits = 0;
+          const presentDates = presentAttendances
+            .map((att: any) => String(att.target_period || '').substring(0, 10))
+            .filter(Boolean);
+          if (attendanceDays > 0 && memberOfficeId) {
+            const rawSubs = officeSubtractionsByOffice.get(memberOfficeId) || [];
+            // 公定併算定調整：定員超過とサービス提供職員欠如が重複する場合は減算率の大きい方のみ適用
+            const capSub = rawSubs.find(s => s.code === SUBTRACTION_CODES.CAPACITY_EXCESS);
+            const staffSub = rawSubs.find(
+              s => s.code === SUBTRACTION_CODES.STAFF_SHORTAGE_1 || s.code === SUBTRACTION_CODES.STAFF_SHORTAGE_2
+            );
+            const resolvedSubs = rawSubs.filter(s => {
+              if (!capSub || !staffSub) return true;
+              if (s === capSub && staffSub.rate > capSub.rate) return false;
+              if (s === staffSub && capSub.rate >= staffSub.rate) return false;
+              return true;
+            });
+
+            resolvedSubs.forEach(sub => {
+              const targetCount = sub.targetDates
+                ? presentDates.filter(d => sub.targetDates?.has(d)).length
+                : attendanceDays;
+              if (targetCount <= 0) return;
+              const dailySub = Math.round(baseDailyUnit * sub.rate / 100);
+              const subUnits = dailySub * targetCount;
+              if (subUnits <= 0) return;
+              subtractionUnits += subUnits;
+              details.push({
+                rewardItemId: sub.rewardItemId,
+                serviceCode: sub.code,
+                itemName: sub.name,
+                itemCategory: 'subtraction',
+                unitValue: dailySub,
+                count: targetCount,
+                totalItemUnits: subUnits,
+              });
+            });
+          }
+
+          // 4b. 利用者個別減算（個別支援計画未作成減算：減算適用1〜2月目30%／3月目以降50%を自動判定）
           if (supportPlansAvailable && attendanceDays > 0) {
             const memberPlans: SupportPlanPeriod[] = allSupportPlans
               .filter((p: any) => p.member_id === member.id && !p.is_deleted && p.is_delivered !== false)
               .map((p: any) => ({ valid_from: p.valid_from, valid_to: p.valid_to || null }));
-            const presentDates = presentAttendances
-              .map((att: any) => String(att.target_period || '').substring(0, 10))
-              .filter(Boolean);
             const dayJudgements = judgeSupportPlanSubtraction(memberPlans, presentDates, serviceStartDate);
 
             const countByCode = new Map<string, number>();

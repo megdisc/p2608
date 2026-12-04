@@ -105,6 +105,19 @@ export type OfficeTableItem = {
   updated_at?: string;
 };
 
+export type OfficeSubtractionRecordTableItem = {
+  id: string; // UUID
+  office_id: string; // UUID
+  service_type_id: string; // UUID
+  target_period: string; // 'YYYY-MM'
+  reward_item_id: string; // UUID
+  is_applied: boolean;
+  judgement_source: 'auto' | 'manual';
+  target_dates?: string[] | null;
+  created_at?: string;
+  updated_at?: string;
+};
+
 export type StaffTableItem = {
   id: string; // UUID
   user_id?: string; // UUID

@@ -85,20 +85,20 @@ BEGIN
   END IF;
 END $$;
 
--- 3. ビュー office_reward_settings に capacity を含める
+-- 3. ビュー office_reward_settings に capacity を追加（CREATE OR REPLACE VIEW の既存列順を維持するため末尾へ追加）
 CREATE OR REPLACE VIEW public.office_reward_settings AS
 SELECT
   d.id,
   s.id AS summary_id,
   s.office_id,
   s.service_type_id,
-  s.capacity,
   d.reward_item_id,
   s.valid_from,
   s.valid_to,
   NULL::text AS remarks,
   d.created_at,
-  d.updated_at
+  d.updated_at,
+  s.capacity
 FROM public.office_reward_setting_summaries s
 JOIN public.office_reward_setting_details d ON s.id = d.summary_id;
 

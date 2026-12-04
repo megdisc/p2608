@@ -569,36 +569,37 @@ export function useServiceBilling(selectedOfficeId: string | null, initialMonth?
             });
           }
 
-          // 2. 事業所体制加算（日額加算：目標工賃達成指導員配置加算・福祉専門職員配置等加算など）
+          // 2. 事業所体制加算（日額加算・月額定額加算・月額定率加算の抽出）
           let additionUnits = 0;
-          const monthlyRateAdditions: any[] = [];
-          if (attendanceDays > 0) {
-            const officeOnlyAdditions = officeRewards.filter(
-              (item: any) => resolveRewardItemCategory(item.item_category, item.code, item.name) === 'office_addition'
-            );
+          const officeOnlyAdditions = officeRewards.filter(
+            (item: any) => resolveRewardItemCategory(item.item_category, item.code, item.name) === 'office_addition'
+          );
+          // 福祉・介護職員等処遇改善加算（月次定率）は、欠席時対応加算等のみで総単位数が発生した月も公定どおり算定対象とするため、
+          // attendanceDays > 0 の外で抽出しておく（最終的な算定は L818 以降で subTotalUnitsBeforeRate > 0 の場合に実施）
+          const monthlyRateAdditions = officeOnlyAdditions.filter(
+            (item: any) => item.occurrence_type === 'monthly' && Number(item.calc_rate) > 0
+          );
 
+          if (attendanceDays > 0) {
             // 体制加算は指定権者への届出が算定要件のため、届出済み項目のみ算定する（未届出時のフォールバック計上は行わない）
-            if (officeOnlyAdditions.length > 0) {
-              officeOnlyAdditions.forEach((item: any) => {
-                if (item.occurrence_type === 'monthly' && Number(item.calc_rate) > 0) {
-                  monthlyRateAdditions.push(item);
-                } else if (Number(item.unit_value) > 0) {
-                  // 1月につき算定の定額加算は月1回、それ以外（1日につき）は出席日数分
-                  const itemCount = item.occurrence_type === 'monthly' ? 1 : attendanceDays;
-                  const itemUnits = Math.round(Number(item.unit_value) * itemCount);
-                  additionUnits += itemUnits;
-                  details.push({
-                    rewardItemId: item.id,
-                    serviceCode: item.code || '',
-                    itemName: item.name,
-                    itemCategory: 'addition',
-                    unitValue: Number(item.unit_value),
-                    count: itemCount,
-                    totalItemUnits: itemUnits,
-                  });
-                }
-              });
-            }
+            officeOnlyAdditions.forEach((item: any) => {
+              if (item.occurrence_type === 'monthly' && Number(item.calc_rate) > 0) return;
+              if (Number(item.unit_value) > 0) {
+                // 1月につき算定の定額加算は月1回、それ以外（1日につき）は出席日数分
+                const itemCount = item.occurrence_type === 'monthly' ? 1 : attendanceDays;
+                const itemUnits = Math.round(Number(item.unit_value) * itemCount);
+                additionUnits += itemUnits;
+                details.push({
+                  rewardItemId: item.id,
+                  serviceCode: item.code || '',
+                  itemName: item.name,
+                  itemCategory: 'addition',
+                  unitValue: Number(item.unit_value),
+                  count: itemCount,
+                  totalItemUnits: itemUnits,
+                });
+              }
+            });
           }
 
           // 3. 利用者個別加算（食事提供・送迎・欠席時対応）

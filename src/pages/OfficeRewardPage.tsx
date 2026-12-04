@@ -370,11 +370,20 @@ export function OfficeRewardPage() {
 
     return [
       {
+        key: 'office_code',
+        header: TABLE_COLUMNS.OFFICE_ID,
+        rowType: 'main',
+        sortable: true,
+        editable: false,
+        style: { width: '100px' },
+        render: (item: OfficeServiceTypeRewardGroup) => item.office_code || '-',
+      },
+      {
         key: 'office_name',
         header: TABLE_COLUMNS.OFFICE,
         rowType: 'main',
         sortable: true,
-        sortKey: 'office_code',
+        sortKey: 'office_name',
         editable: false,
         style: { minWidth: '150px' },
         render: (item: OfficeServiceTypeRewardGroup) => item.office_name,

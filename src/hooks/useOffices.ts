@@ -12,6 +12,7 @@ export type OfficeItem = {
   code: string;
   name: string;
   short_name: string;
+  office_number: string;
   standard_weekly_hours?: number;
   valid_from: string;
   valid_to: string | null;
@@ -36,16 +37,33 @@ export function useOffices() {
   const fetchOffices = useCallback(async () => {
     try {
       setLoading(true);
-      const [officesRes, addressRes, phoneRes, emailRes, serviceTypesRes, officeServiceTypesRes] = await Promise.all([
+      const [officesRes, addressRes, phoneRes, emailRes, serviceTypesRes, officeRewardSummariesRes] = await Promise.all([
         supabase.from('offices').select('*').eq('is_deleted', false).order('code', { ascending: true }),
         supabase.from('entity_address_settings').select('owner_id, address_id, addresses(postal_code_prefix, postal_code_suffix, prefecture, city, town_street, building)').eq('owner_type', 'office'),
         supabase.from('entity_phone_settings').select('owner_id, phone_number_id, phone_numbers(phone_type, phone_number)').eq('owner_type', 'office'),
         supabase.from('entity_email_settings').select('owner_id, email_address_id, email_addresses(email)').eq('owner_type', 'office'),
         supabase.from('service_types').select('id, code, name').order('code', { ascending: true }),
-        supabase.from('office_service_type_settings').select('office_id, service_type_id')
+        supabase.from('office_reward_setting_summaries').select('office_id, service_type_id'),
       ]);
 
       if (officesRes.error) throw officesRes.error;
+
+      // 未マイグレーションDB向けフォールバック：offices.office_number 未存在時は旧ビューから補完
+      const legacyOfficeNumberMap = new Map<string, string>();
+      const hasOfficeNumberColumn = (officesRes.data || []).some((o: any) => 'office_number' in o);
+      if (!hasOfficeNumberColumn) {
+        const legacyRes = await supabase
+          .from('office_service_type_settings')
+          .select('office_id, office_number, valid_from')
+          .order('valid_from', { ascending: false });
+        if (!legacyRes.error && legacyRes.data) {
+          (legacyRes.data || []).forEach((row: any) => {
+            if (row.office_id && row.office_number && !legacyOfficeNumberMap.has(row.office_id)) {
+              legacyOfficeNumberMap.set(row.office_id, String(row.office_number));
+            }
+          });
+        }
+      }
 
       const activeSTs: ActiveServiceType[] = (serviceTypesRes.data || []).map((st: any) => ({
         id: st.id,
@@ -55,9 +73,12 @@ export function useOffices() {
       setActiveServiceTypes(activeSTs);
 
       const serviceTypeMap = new Map<string, string[]>();
-      (officeServiceTypesRes.data || []).forEach((setting: any) => {
+      (officeRewardSummariesRes.data || []).forEach((setting: any) => {
+        if (!setting.office_id || !setting.service_type_id) return;
         const existing = serviceTypeMap.get(setting.office_id) || [];
-        existing.push(setting.service_type_id);
+        if (!existing.includes(setting.service_type_id)) {
+          existing.push(setting.service_type_id);
+        }
         serviceTypeMap.set(setting.office_id, existing);
       });
 
@@ -94,6 +115,7 @@ export function useOffices() {
           code: o.code || '',
           name: o.name,
           short_name: o.short_name || '',
+          office_number: o.office_number || legacyOfficeNumberMap.get(o.id) || '',
           standard_weekly_hours: o.standard_weekly_hours !== undefined && o.standard_weekly_hours !== null ? Number(o.standard_weekly_hours) : 40.0,
           valid_from: o.valid_from || '2024-07-01',
           valid_to: o.valid_to || '',
@@ -131,8 +153,9 @@ export function useOffices() {
       }
 
       const activeItems = drafts.filter(i => !deletedIds.includes(i.id));
+      let supportsOfficeNumber = true;
       for (const item of activeItems) {
-        const upsertData: any = {
+        const baseUpsertData: any = {
           code: item.code?.trim() || null,
           name: item.name,
           short_name: item.short_name?.trim() || null,
@@ -141,16 +164,35 @@ export function useOffices() {
           valid_to: item.valid_to || null,
         };
         if (!item.id.startsWith('OFF-')) {
-          upsertData.id = item.id;
+          baseUpsertData.id = item.id;
         }
 
-        const { data: officeData, error: officeErr } = await supabase
-          .from('offices')
-          .upsert(upsertData)
-          .select('id')
-          .single();
+        let officeData: { id: string } | null = null;
+        if (supportsOfficeNumber) {
+          const res = await supabase
+            .from('offices')
+            .upsert({ ...baseUpsertData, office_number: item.office_number?.trim() || null })
+            .select('id')
+            .single();
+          if (res.error) {
+            if (res.error.code === '42703' || res.error.code === 'PGRST204' || String(res.error.message || '').includes('office_number')) {
+              supportsOfficeNumber = false;
+              const fallbackRes = await supabase.from('offices').upsert(baseUpsertData).select('id').single();
+              if (fallbackRes.error) throw fallbackRes.error;
+              officeData = fallbackRes.data;
+            } else {
+              throw res.error;
+            }
+          } else {
+            officeData = res.data;
+          }
+        } else {
+          const fallbackRes = await supabase.from('offices').upsert(baseUpsertData).select('id').single();
+          if (fallbackRes.error) throw fallbackRes.error;
+          officeData = fallbackRes.data;
+        }
 
-        if (officeErr) throw officeErr;
+        if (!officeData) throw new Error('事業所の保存に失敗しました');
         const officeId = officeData.id;
 
         // 1. Save address
@@ -260,49 +302,6 @@ export function useOffices() {
               owner_id: officeId,
               email_address_id: newEmail.id,
             });
-          }
-        }
-
-        // 4. Save office service type settings (事業所支援種別割当)
-        if (Array.isArray(item.service_type_ids)) {
-          const { data: existingSTs } = await supabase
-            .from('office_service_type_settings')
-            .select('id, service_type_id')
-            .eq('office_id', officeId);
-
-          const existingMap = new Map<string, string>();
-          (existingSTs || []).forEach((st: any) => {
-            existingMap.set(st.service_type_id, st.id);
-          });
-
-          const targetSet = new Set(item.service_type_ids);
-
-          // Delete unselected
-          const toDeleteIds: string[] = [];
-          existingMap.forEach((settingId, serviceTypeId) => {
-            if (!targetSet.has(serviceTypeId)) {
-              toDeleteIds.push(settingId);
-            }
-          });
-
-          if (toDeleteIds.length > 0) {
-            await supabase.from('office_service_type_settings').delete().in('id', toDeleteIds);
-          }
-
-          // Insert newly selected
-          const toInsert: any[] = [];
-          targetSet.forEach((serviceTypeId) => {
-            if (!existingMap.has(serviceTypeId)) {
-              toInsert.push({
-                office_id: officeId,
-                service_type_id: serviceTypeId,
-                capacity: 0
-              });
-            }
-          });
-
-          if (toInsert.length > 0) {
-            await supabase.from('office_service_type_settings').insert(toInsert);
           }
         }
       }

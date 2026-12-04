@@ -5,6 +5,7 @@ import { resolveRewardItemCategory } from '../constants';
 import {
   judgeSupportPlanSubtraction,
   resolveCapacityForMonth,
+  getCapacityTierIndex,
   DEFAULT_SUBTRACTION_RATES,
   type SupportPlanPeriod,
   type ServiceTypeCapacityPeriod,
@@ -26,8 +27,6 @@ const CAPACITY_TIER_GROUPS: string[][] = [
   ['521161', '521163', '521164', '521165', '521166'], // 重度者支援体制加算(I)
   ['521162', '521167', '521168', '521169', '521170'], // 重度者支援体制加算(II)
 ];
-const capacityTierIndex = (capacity: number): number =>
-  capacity <= 20 ? 0 : capacity <= 40 ? 1 : capacity <= 60 ? 2 : capacity <= 80 ? 3 : 4;
 
 /** 1日につき1区分のみ算定可能な排他グループ */
 const DAILY_EXCLUSIVE_GROUPS: string[][] = [
@@ -269,7 +268,6 @@ export function useServiceBilling(selectedOfficeId: string | null, initialMonth?
         const [
           attendancesRes,
           certsRes,
-          officeServiceTypeRes,
           officeRewardRes,
           officeRewardSummariesRes,
           _memberRewardRes,
@@ -285,7 +283,6 @@ export function useServiceBilling(selectedOfficeId: string | null, initialMonth?
         ] = await Promise.all([
           attendanceQuery,
           supabase.from('member_recipient_certificates').select('*'),
-          supabase.from('office_service_type_settings').select('*'),
           supabase.from('office_reward_settings').select('*'),
           supabase.from('office_reward_setting_summaries').select('*').eq('service_type_id', B_TYPE_SERVICE_TYPE_ID),
           supabase.from('member_reward_settings').select('*'),
@@ -360,8 +357,20 @@ export function useServiceBilling(selectedOfficeId: string | null, initialMonth?
           priorTrialDatesByKey.set(key, list);
         });
 
-        // 事業所の利用定員（定員規模別加算の区分判定用）：支援種別ごとの有効期間付き履歴から対象月のB型定員を解決
-        const capacityPeriods: ServiceTypeCapacityPeriod[] = (officeServiceTypeRes.data || []).map((r: any) => ({
+        // 事業所の利用定員（定員規模別加算の区分判定用）：事業所サービス体制割当概要（office_reward_setting_summaries）から対象月のB型定員を解決
+        const summaryRows = officeRewardSummariesRes.data || [];
+        let capacitySourceRows: any[] = summaryRows.filter((r: any) => Number(r.capacity) > 0);
+        if (capacitySourceRows.length === 0) {
+          // 未マイグレーションDB向けフォールバック
+          const legacyRes = await supabase
+            .from('office_service_type_settings')
+            .select('office_id, service_type_id, capacity, valid_from, valid_to, is_deleted')
+            .eq('service_type_id', B_TYPE_SERVICE_TYPE_ID);
+          if (!legacyRes.error && legacyRes.data) {
+            capacitySourceRows = legacyRes.data;
+          }
+        }
+        const capacityPeriods: ServiceTypeCapacityPeriod[] = capacitySourceRows.map((r: any) => ({
           office_id: r.office_id,
           service_type_id: r.service_type_id,
           capacity: Number(r.capacity) || 0,
@@ -510,7 +519,7 @@ export function useServiceBilling(selectedOfficeId: string | null, initialMonth?
             const code = String(item.code || '').trim();
             const group = CAPACITY_TIER_GROUPS.find(g => g.includes(code));
             if (group && officeCapacity > 0) {
-              resolved = bTypeItemByCode.get(group[capacityTierIndex(officeCapacity)]) || item;
+              resolved = bTypeItemByCode.get(group[getCapacityTierIndex(officeCapacity)]) || item;
             }
             if (officeRewardIds.has(resolved.id)) return;
             officeRewardIds.add(resolved.id);

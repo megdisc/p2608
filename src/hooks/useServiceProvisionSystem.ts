@@ -74,11 +74,11 @@ export function useServiceProvisionSystem(
       let workQuery = supabase.from('member_work_records').select('target_period, member_id, work_time, office_id');
       let attQuery = supabase.from('staff_attendance_records').select('work_date, staff_id, actual_work_hours, assigned_role, office_id');
       let staffQuery = supabase.from('office_staff_settings').select('staff_id, employment_type, weekly_working_hours, office_id');
-      let rolesQuery = supabase.from('staff_roles').select('code, name, is_direct_care');
+      const rolesQuery = supabase.from('staff_roles').select('code, name, is_direct_care');
       let officesQuery = supabase.from('offices').select('id, standard_weekly_hours');
       let capacityQuery = supabase
-        .from('office_service_type_settings')
-        .select('office_id, service_type_id, capacity, valid_from, valid_to, is_deleted')
+        .from('office_reward_setting_summaries')
+        .select('*')
         .eq('service_type_id', serviceTypeId);
       let snapshotQuery = supabase
         .from('service_provision_system_snapshot')
@@ -118,8 +118,24 @@ export function useServiceProvisionSystem(
       if (staffError) console.warn('staff error:', staffError);
       if (rolesError) console.warn('staff_roles error:', rolesError);
       if (officeError) console.warn('offices error:', officeError);
-      if (capacityError) console.warn('office_service_type_settings error:', capacityError);
+      if (capacityError) console.warn('office_reward_setting_summaries error:', capacityError);
       if (snapshotError) console.warn('service_provision_system_snapshot error:', snapshotError);
+
+      // 未マイグレーションDB向けフォールバック：summaries に capacity が無い場合のみ旧ビューから定員履歴を取得
+      let capacityRows: any[] = (capacitySettings || []).filter((r: any) => Number(r.capacity) > 0);
+      if (capacityRows.length === 0) {
+        let legacyQuery = supabase
+          .from('office_service_type_settings')
+          .select('office_id, service_type_id, capacity, valid_from, valid_to, is_deleted')
+          .eq('service_type_id', serviceTypeId);
+        if (isSingleOffice && officeId) {
+          legacyQuery = legacyQuery.eq('office_id', officeId);
+        }
+        const legacyRes = await legacyQuery;
+        if (!legacyRes.error && legacyRes.data) {
+          capacityRows = legacyRes.data;
+        }
+      }
 
       const staffMap = new Map((staffList || []).map((s: { staff_id: string; employment_type?: string; weekly_working_hours?: number }) => [s.staff_id, s]));
       
@@ -134,7 +150,7 @@ export function useServiceProvisionSystem(
       directCareRoles.add('life_supporter');
 
       // 支援種別ごとの定員履歴一覧（論理削除除外）
-      const capacityPeriods: ServiceTypeCapacityPeriod[] = (capacitySettings || [])
+      const capacityPeriods: ServiceTypeCapacityPeriod[] = capacityRows
         .filter((r: any) => !r.is_deleted && Number(r.capacity) > 0)
         .map((r: any) => ({
           office_id: r.office_id,

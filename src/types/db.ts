@@ -96,6 +96,7 @@ export type OfficeTableItem = {
   code?: string;
   name: string;
   short_name?: string;
+  office_number?: string | null;
   standard_weekly_hours?: number;
   valid_from?: string;
   valid_to?: string | null;

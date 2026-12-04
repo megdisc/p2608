@@ -20,6 +20,7 @@ export function OfficePage() {
     { key: 'code', header: TABLE_COLUMNS.OFFICE_ID, sortable: false, editable: true, inputType: 'text' },
     { key: 'name', header: TABLE_COLUMNS.OFFICE_NAME, sortable: false, editable: true, inputType: 'text' },
     { key: 'short_name', header: TABLE_COLUMNS.OFFICE_SHORT_NAME, sortable: false, editable: true, inputType: 'text' },
+    { key: 'office_number', header: TABLE_COLUMNS.OFFICE_NUMBER, sortable: false, editable: true, inputType: 'text', style: { minWidth: '130px' } },
     { key: 'valid_from', header: TABLE_COLUMNS.OFFICE_OPENING_DATE, sortable: false, editable: true, inputType: 'date' },
     { key: 'valid_to', header: TABLE_COLUMNS.OFFICE_CLOSING_DATE, sortable: false, editable: true, inputType: 'date' },
     {
@@ -64,6 +65,7 @@ export function OfficePage() {
       code: generateNextUnifiedCode(existingCodes, 'OFF-'),
       name: '',
       short_name: '',
+      office_number: '',
       standard_weekly_hours: 40.0,
       valid_from: getCurrentJSTDateOnly(),
       valid_to: '',

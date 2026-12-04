@@ -38,8 +38,7 @@ export const SCREEN_CONFIGS: Record<string, ScreenConfig> = {
     tabs: [
       { id: 'organization', label: PAGE_NAMES.ORGANIZATION },
       { id: 'office', label: PAGE_NAMES.OFFICE },
-      { id: 'officeServiceType', label: PAGE_NAMES.SERVICE_TYPE },
-      { id: 'officeReward', label: PAGE_NAMES.NOTIFICATION_STATUS },
+      { id: 'officeReward', label: PAGE_NAMES.SERVICE_SYSTEM },
     ],
   },
   SCREEN_CLIENT: {

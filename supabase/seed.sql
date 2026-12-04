@@ -43,14 +43,15 @@ ON CONFLICT (id) DO UPDATE SET
   valid_from = EXCLUDED.valid_from,
   valid_to = EXCLUDED.valid_to;
 
-INSERT INTO public.offices (id, code, name, short_name, valid_from, valid_to) VALUES
-('22222222-2222-2222-2222-222222222222', 'OFF-001', '指定多機能型障害者就労支援事業所 ワークステーション未来あかすみ', 'WS未来', '2024-07-01', NULL),
-('33333333-3333-3333-3333-333333333333', 'OFF-002', '指定障害福祉サービス事業所 就労継続支援B型 未来ワークスあすか', '未来ワークス', '2024-07-01', NULL),
-('44444444-4444-4444-4444-444444444444', 'OFF-003', '就労移行・定着・自立複合支援センター 未来オアシスガーデン', '未来オアシス', '2024-07-01', NULL)
+INSERT INTO public.offices (id, code, name, short_name, office_number, valid_from, valid_to) VALUES
+('22222222-2222-2222-2222-222222222222', 'OFF-001', '指定多機能型障害者就労支援事業所 ワークステーション未来あかすみ', 'WS未来', '3410100001', '2024-07-01', NULL),
+('33333333-3333-3333-3333-333333333333', 'OFF-002', '指定障害福祉サービス事業所 就労継続支援B型 未来ワークスあすか', '未来ワークス', '3410200002', '2024-07-01', NULL),
+('44444444-4444-4444-4444-444444444444', 'OFF-003', '就労移行・定着・自立複合支援センター 未来オアシスガーデン', '未来オアシス', '3410300003', '2024-07-01', NULL)
 ON CONFLICT (id) DO UPDATE SET
   code = EXCLUDED.code,
   name = EXCLUDED.name,
   short_name = EXCLUDED.short_name,
+  office_number = EXCLUDED.office_number,
   valid_from = EXCLUDED.valid_from,
   valid_to = EXCLUDED.valid_to;
 
@@ -214,30 +215,6 @@ ON CONFLICT (id) DO UPDATE SET
   code = EXCLUDED.code,
   name = EXCLUDED.name,
   personnel_cost_ratio = EXCLUDED.personnel_cost_ratio;
-
--- 3.1.1 事業所支援種別割当概要 (office_service_type_setting_summaries：事業所×支援種別ごとの期間履歴)
-INSERT INTO public.office_service_type_setting_summaries (id, office_id, service_type_id, valid_from, valid_to) VALUES
-('33333333-1111-0000-0000-000000000001', '22222222-2222-2222-2222-222222222222', '11111111-0000-0000-0000-000000000001', '2024-07-01', NULL),
-('33333333-1111-0000-0000-000000000002', '33333333-3333-3333-3333-333333333333', '11111111-0000-0000-0000-000000000001', '2024-07-01', NULL),
-('33333333-1111-0000-0000-000000000004', '33333333-3333-3333-3333-333333333333', '11111111-0000-0000-0000-000000000002', '2024-07-01', NULL),
-('33333333-1111-0000-0000-000000000003', '44444444-4444-4444-4444-444444444444', '11111111-0000-0000-0000-000000000001', '2024-07-01', NULL)
-ON CONFLICT (id) DO UPDATE SET
-  office_id = EXCLUDED.office_id,
-  service_type_id = EXCLUDED.service_type_id,
-  valid_from = EXCLUDED.valid_from,
-  valid_to = EXCLUDED.valid_to;
-
--- 3.1.2 事業所支援種別割当詳細 (office_service_type_setting_details：支援種別ごとの定員・指定事業所番号)
-INSERT INTO public.office_service_type_setting_details (id, summary_id, service_type_id, capacity, office_number) VALUES
-('33333333-0000-0000-0000-000000000001', '33333333-1111-0000-0000-000000000001', '11111111-0000-0000-0000-000000000001', 20, '3410100001'),
-('33333333-0000-0000-0000-000000000002', '33333333-1111-0000-0000-000000000002', '11111111-0000-0000-0000-000000000001', 20, '3410200002'),
-('33333333-0000-0000-0000-000000000004', '33333333-1111-0000-0000-000000000004', '11111111-0000-0000-0000-000000000002', 10, '3410200002'),
-('33333333-0000-0000-0000-000000000003', '33333333-1111-0000-0000-000000000003', '11111111-0000-0000-0000-000000000001', 20, '3410300003')
-ON CONFLICT (id) DO UPDATE SET
-  summary_id = EXCLUDED.summary_id,
-  service_type_id = EXCLUDED.service_type_id,
-  capacity = EXCLUDED.capacity,
-  office_number = EXCLUDED.office_number;
 
 -- 3.2 資格マスタ (qualifications) 全24件
 INSERT INTO public.qualifications (id, code, name, category) VALUES
@@ -416,15 +393,16 @@ ON CONFLICT (id) DO UPDATE SET
 
 END $$;
 
--- 3.4 事業所加算・減算割当概要 (office_reward_setting_summaries)
-INSERT INTO public.office_reward_setting_summaries (id, office_id, service_type_id, valid_from, valid_to) VALUES
-('77777777-2222-0000-0000-000000000000', '22222222-2222-2222-2222-222222222222', '11111111-0000-0000-0000-000000000001', '2024-04-01', '2026-03-31'),
-('77777777-2222-0000-0000-000000000001', '22222222-2222-2222-2222-222222222222', '11111111-0000-0000-0000-000000000001', '2026-04-01', NULL),
-('77777777-3333-0000-0000-000000000001', '33333333-3333-3333-3333-333333333333', '11111111-0000-0000-0000-000000000001', '2026-04-01', NULL),
-('77777777-4444-0000-0000-000000000001', '44444444-4444-4444-4444-444444444444', '11111111-0000-0000-0000-000000000001', '2026-04-01', NULL)
+-- 3.4 事業所サービス体制割当概要 (office_reward_setting_summaries：全事業所B型統一・定員含む)
+INSERT INTO public.office_reward_setting_summaries (id, office_id, service_type_id, capacity, valid_from, valid_to) VALUES
+('77777777-2222-0000-0000-000000000000', '22222222-2222-2222-2222-222222222222', '11111111-0000-0000-0000-000000000001', 20, '2024-04-01', '2026-03-31'),
+('77777777-2222-0000-0000-000000000001', '22222222-2222-2222-2222-222222222222', '11111111-0000-0000-0000-000000000001', 20, '2026-04-01', NULL),
+('77777777-3333-0000-0000-000000000001', '33333333-3333-3333-3333-333333333333', '11111111-0000-0000-0000-000000000001', 20, '2026-04-01', NULL),
+('77777777-4444-0000-0000-000000000001', '44444444-4444-4444-4444-444444444444', '11111111-0000-0000-0000-000000000001', 20, '2026-04-01', NULL)
 ON CONFLICT (id) DO UPDATE SET
   office_id = EXCLUDED.office_id,
   service_type_id = EXCLUDED.service_type_id,
+  capacity = EXCLUDED.capacity,
   valid_from = EXCLUDED.valid_from,
   valid_to = EXCLUDED.valid_to;
 

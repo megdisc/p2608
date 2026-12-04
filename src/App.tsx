@@ -85,7 +85,7 @@ function AppContent() {
               'capacityTier', 'staffingRatioTier', 'wageAchievementTier'
             ].includes(activeTab) ? (
               <ScreenWelfarePage />
-            ) : ['screenFacility', 'organization', 'office', 'serviceScheme', 'officeServiceType', 'officeReward'].includes(activeTab) ? (
+            ) : ['screenFacility', 'organization', 'office', 'serviceScheme', 'officeReward'].includes(activeTab) ? (
               <ScreenFacilityPage />
             ) : ['skillCategory', 'skill', 'skillLevel', 'screenSkill'].includes(activeTab) ? (
               <ScreenSkillPage />

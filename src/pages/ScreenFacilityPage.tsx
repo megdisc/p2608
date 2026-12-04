@@ -5,7 +5,6 @@ import { Tabs } from '../components/ui';
 
 import { OrganizationPage } from './OrganizationPage';
 import { OfficePage } from './OfficePage';
-import { OfficeServiceTypePage } from './OfficeServiceTypePage';
 import { OfficeRewardPage } from './OfficeRewardPage';
 
 export function ScreenFacilityPage() {
@@ -19,8 +18,6 @@ export function ScreenFacilityPage() {
         return <OrganizationPage />;
       case 'office':
         return <OfficePage />;
-      case 'officeServiceType':
-        return <OfficeServiceTypePage />;
       case 'officeReward':
         return <OfficeRewardPage />;
       default:

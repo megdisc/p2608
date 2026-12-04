@@ -96,6 +96,116 @@ export type ServiceTypeCapacityPeriod = {
   is_deleted?: boolean | null;
 };
 
+/** 定員規模区分マスタ（capacity_tiers 相当） */
+export type CapacityTierDefinition = {
+  id?: string;
+  service_type_id?: string | null;
+  code: string;
+  name: string;
+  min_capacity: number;
+  max_capacity: number | null;
+  valid_from?: string | null;
+  valid_to?: string | null;
+};
+
+/** デフォルトの定員規模区分（capacity_tiers 未取得時のフォールバック） */
+export const DEFAULT_CAPACITY_TIER_DEFINITIONS: CapacityTierDefinition[] = [
+  { code: 'CAP_20',      name: '20人以下',         min_capacity: 1,  max_capacity: 20,   valid_from: '2024-04-01', valid_to: null },
+  { code: 'CAP_21_40',   name: '21人以上40人以下', min_capacity: 21, max_capacity: 40,   valid_from: '2024-04-01', valid_to: null },
+  { code: 'CAP_41_60',   name: '41人以上60人以下', min_capacity: 41, max_capacity: 60,   valid_from: '2024-04-01', valid_to: null },
+  { code: 'CAP_61_80',   name: '61人以上80人以下', min_capacity: 61, max_capacity: 80,   valid_from: '2024-04-01', valid_to: null },
+  { code: 'CAP_81_PLUS', name: '81人以上',         min_capacity: 81, max_capacity: null, valid_from: '2024-04-01', valid_to: null },
+];
+
+/** 定員から5区分インデックス（0=20人以下, 1=21-40, 2=41-60, 3=61-80, 4=81人以上）を返す */
+export const getCapacityTierIndex = (capacity: number): number =>
+  capacity <= 20 ? 0 : capacity <= 40 ? 1 : capacity <= 60 ? 2 : capacity <= 80 ? 3 : 4;
+
+/** 定員数値から該当する定員規模区分マスタを解決する */
+export function resolveCapacityTier(
+  capacity: number,
+  tiers?: CapacityTierDefinition[],
+  targetDate?: string,
+  serviceTypeId?: string
+): CapacityTierDefinition | null {
+  if (!capacity || capacity <= 0) return null;
+  const source = tiers && tiers.length > 0 ? tiers : DEFAULT_CAPACITY_TIER_DEFINITIONS;
+  const matched = source
+    .filter(t => !serviceTypeId || !t.service_type_id || t.service_type_id === serviceTypeId)
+    .filter(t => !targetDate || ((!t.valid_from || t.valid_from <= targetDate) && (!t.valid_to || t.valid_to >= targetDate)))
+    .filter(t => capacity >= t.min_capacity && (t.max_capacity === null || capacity <= t.max_capacity))
+    .sort((a, b) => String(b.valid_from || '').localeCompare(String(a.valid_from || '')))[0];
+  if (matched) return matched;
+  return DEFAULT_CAPACITY_TIER_DEFINITIONS[getCapacityTierIndex(capacity)] || null;
+}
+
+export type ResolvedCapacityTierSummary = {
+  /** 代表定員（validFrom 時点で有効な定員、なければ期間内最新。該当なしは 0） */
+  capacity: number;
+  /** 代表定員に対応する定員規模区分 */
+  tier: CapacityTierDefinition | null;
+  /** 対象期間中に該当する定員規模区分名（推移順・連続重複除去） */
+  tierNames: string[];
+  /** 対象期間中に該当する定員数値一覧（推移順・連続重複除去） */
+  capacities: number[];
+  /** 画面表示用ラベル（例: '20人以下'、期間内で変化時は '20人以下 → 21人以上40人以下'、未登録時は '-'） */
+  label: string;
+};
+
+/**
+ * 体制届出の有効期間（validFrom 〜 validTo）に該当する支援種別定員履歴から、
+ * 適用される定員規模区分を自動算出する。
+ */
+export function resolveCapacityTierForPeriod(params: {
+  periods: ServiceTypeCapacityPeriod[];
+  tiers?: CapacityTierDefinition[];
+  officeId: string;
+  serviceTypeId: string;
+  validFrom?: string | null;
+  validTo?: string | null;
+}): ResolvedCapacityTierSummary {
+  const { periods, tiers, officeId, serviceTypeId, validFrom, validTo } = params;
+  const overlapping = periods
+    .filter(p => !p.is_deleted && Number(p.capacity) > 0)
+    .filter(p => p.office_id === officeId && p.service_type_id === serviceTypeId)
+    .filter(p => {
+      if (validTo && p.valid_from && p.valid_from > validTo) return false;
+      if (validFrom && p.valid_to && p.valid_to < validFrom) return false;
+      return true;
+    })
+    .sort((a, b) => String(a.valid_from || '').localeCompare(String(b.valid_from || '')));
+
+  if (overlapping.length === 0) {
+    return { capacity: 0, tier: null, tierNames: [], capacities: [], label: '-' };
+  }
+
+  const capacities: number[] = [];
+  const tierNames: string[] = [];
+  overlapping.forEach(p => {
+    const cap = Number(p.capacity) || 0;
+    if (cap <= 0) return;
+    if (capacities[capacities.length - 1] !== cap) {
+      capacities.push(cap);
+    }
+    const refDate = p.valid_from || validFrom || undefined;
+    const tier = resolveCapacityTier(cap, tiers, refDate, serviceTypeId);
+    const tierName = tier?.name || '';
+    if (tierName && tierNames[tierNames.length - 1] !== tierName) {
+      tierNames.push(tierName);
+    }
+  });
+
+  // 代表定員は validFrom 時点で有効な履歴を優先（なければ期間内最新）
+  const atStartCap = validFrom
+    ? resolveCapacityForDate(overlapping, validFrom, officeId, serviceTypeId)
+    : 0;
+  const capacity = atStartCap || capacities[capacities.length - 1] || 0;
+  const tier = resolveCapacityTier(capacity, tiers, validFrom || undefined, serviceTypeId);
+  const label = tierNames.length > 0 ? tierNames.join(' → ') : (tier?.name || '-');
+
+  return { capacity, tier, tierNames, capacities, label };
+}
+
 /** 指定日（YYYY-MM-DD）時点で有効な支援種別定員を履歴から解決する（該当なしは 0） */
 export function resolveCapacityForDate(
   periods: ServiceTypeCapacityPeriod[],

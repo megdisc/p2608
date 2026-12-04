@@ -18,7 +18,7 @@ const getTabCategory = (tabId: string): string => {
     'baseReward', 'rewardItem', 'qualification', 'staffRole',
     'regionalGradeRate', 'regionalGradeLocation',
     // 施設
-    'organization', 'office', 'officeServiceType', 'officeReward',
+    'organization', 'office', 'officeReward',
     // 取引先
     'client',
     // スキル体系
@@ -374,6 +374,7 @@ export function ScreenCompositionPage() {
         { name: 'code', desc: '事業所コード' },
         { name: 'name', desc: '事業所名（正式名称）' },
         { name: 'short_name', desc: '通称（サイドバー等表示用略称）' },
+        { name: 'office_number', desc: '指定事業所番号（都道府県等から付与された10桁コード。国保連請求・代理受領通知書用）', status: 'added' },
         { name: 'standard_weekly_hours', desc: '常勤週所定労働時間（就業規則上の基準週労働時間。常勤換算数の分母。デフォルト40.00時間）', status: 'added' },
         { name: 'valid_from', desc: '開設日（開設・指定年月日）' },
         { name: 'valid_to', desc: '廃止日（廃止年月日。NULL: 運営中・継続中）' },
@@ -386,49 +387,16 @@ export function ScreenCompositionPage() {
     {
       category: '2. 法人・事業所',
       subCategory: '2.1. 概要',
-      physicalName: 'office_service_type_setting_summaries',
+      physicalName: 'office_reward_setting_summaries',
       tableType: '従属マスタ',
-      logicalName: '事業所支援種別割当概要',
-      description: '事業所×支援種別ごとの適用期間・定員履歴管理（多機能型事業所における支援種別別の独立した定員変更・指定変更対応。「支援種別」タブで管理）',
+      logicalName: '事業所サービス体制割当概要',
+      description: '事業所×支援種別ごとの利用定員・体制届出（事業所体制加算および食事・送迎体制）の有効期間・履歴管理（「サービス体制」タブで管理）',
+      status: 'modified',
       columns: [
         { name: 'id', desc: '概要ID' },
         { name: 'office_id', desc: '事業所ID（FK -> offices.id）' },
-        { name: 'service_type_id', desc: '支援種別ID（FK -> service_types.id。事業所×支援種別単位で独立して履歴管理）' },
-        { name: 'valid_from', desc: '適用開始日（指定・定員変更適用開始年月日）' },
-        { name: 'valid_to', desc: '適用終了日（指定・定員変更適用終了年月日。NULL: 継続中）' },
-        { name: 'created_at', desc: '作成日時' },
-        { name: 'updated_at', desc: '更新日時' }
-      ]
-    },
-    {
-      category: '2. 法人・事業所',
-      subCategory: '2.1. 概要',
-      physicalName: 'office_service_type_setting_details',
-      tableType: '従属マスタ',
-      logicalName: '事業所支援種別割当詳細',
-      description: '事業所支援種別割当概要に紐づく個別の指定支援種別設定（定員・人員配置等、認可スペック。「支援種別」タブで管理）',
-      columns: [
-        { name: 'id', desc: '詳細ID' },
-        { name: 'summary_id', desc: '概要ID（FK -> office_service_type_setting_summaries.id）' },
         { name: 'service_type_id', desc: '支援種別ID（FK -> service_types.id）' },
-        { name: 'capacity', desc: '利用定員（人）' },
-        { name: 'office_number', desc: '指定事業所番号（都道府県等から付与された10桁コード。国保連請求・代理受領通知書用）' },
-        { name: 'staffing_ratio', desc: '人員配置基準区分（7.5:1 / 10:1。基本報酬の単位数決定用。※将来的には手動登録を廃止し、service_provision_system_snapshot の自動算定値を正本参照）' },
-        { name: 'created_at', desc: '作成日時' },
-        { name: 'updated_at', desc: '更新日時' }
-      ]
-    },
-    {
-      category: '2. 法人・事業所',
-      subCategory: '2.1. 概要',
-      physicalName: 'office_reward_setting_summaries',
-      tableType: '従属マスタ',
-      logicalName: '事業所体制届出概要',
-      description: '各事業所における体制届出（事業所体制加算および食事・送迎体制）の有効期間・履歴管理（「体制届出」タブで管理）',
-      columns: [
-        { name: 'id', desc: '概要ID' },
-        { name: 'office_id', desc: '事業所ID（officesのIDを参照）' },
-        { name: 'service_type_id', desc: '支援種別ID（service_typesのIDを参照）' },
+        { name: 'capacity', desc: '利用定員（人。定員規模区分の自動算出および定員超過利用減算の判定母数）', status: 'added' },
         { name: 'valid_from', desc: '有効期間（開始）' },
         { name: 'valid_to', desc: '有効期間（終了。NULL: 継続中）' },
         { name: 'created_at', desc: '作成日時' },
@@ -440,12 +408,12 @@ export function ScreenCompositionPage() {
       subCategory: '2.1. 概要',
       physicalName: 'office_reward_setting_details',
       tableType: '従属マスタ',
-      logicalName: '事業所体制届出詳細',
-      description: '事業所体制届出概要に紐づく届出済の加算項目一覧（単独チェック項目・排他プルダウン選択項目を紐付け）',
+      logicalName: '事業所サービス体制割当詳細',
+      description: '事業所サービス体制割当概要に紐づく届出済の加算項目一覧（排他プルダウン選択項目・定員規模自動連動項目を紐付け）',
       columns: [
         { name: 'id', desc: '詳細ID' },
-        { name: 'summary_id', desc: '概要ID（office_reward_setting_summariesのIDを参照）' },
-        { name: 'reward_item_id', desc: '加算・減算項目ID（reward_itemsのIDを参照）' },
+        { name: 'summary_id', desc: '概要ID（FK -> office_reward_setting_summaries.id）' },
+        { name: 'reward_item_id', desc: '加算・減算項目ID（FK -> reward_items.id）' },
         { name: 'created_at', desc: '作成日時' },
         { name: 'updated_at', desc: '更新日時' }
       ]
@@ -1527,7 +1495,7 @@ export function ScreenCompositionPage() {
         { name: 'total_utilization', desc: '延べ利用人数（当月出席人日数合計）', status: 'added' },
         { name: 'avg_members_per_day', desc: '1日平均利用人数（当月延べ人数 ÷ 開所日数）', status: 'added' },
         { name: 'previous_year_avg_members', desc: '前年度1日平均利用人数（報酬告示の判定母数。前年度実績より自動算出）', status: 'added' },
-        { name: 'capacity', desc: '契約利用定員（人。事業所×支援種別の定員履歴から対象月時点の値を解決）', status: 'added' },
+        { name: 'capacity', desc: '契約利用定員（人。事業所サービス体制割当概要の定員履歴から対象月時点の値を解決）', status: 'added' },
         { name: 'capacity_tier_id', desc: '適用定員規模区分ID（FK -> capacity_tiers.id。自動判定）', status: 'added' },
         { name: 'is_capacity_excess', desc: '定員超過減算該当フラグ（boolean。支援種別ごとの定員履歴に基づく公定基準：1日150%超・直近3か月125%超の超過判定）', status: 'added' },
         { name: 'direct_care_work_hours', desc: '直接処遇職員実労働時間合計（職業指導員・生活支援員の実働時間合計）', status: 'added' },

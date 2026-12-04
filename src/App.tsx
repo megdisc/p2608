@@ -24,6 +24,7 @@ import {
   ScreenAccountingPage,
   ScreenDailyReportPage,
   ScreenSchedulePage,
+  ScreenOfficeSubtractionPage,
   ScreenWageSummaryPage,
   LoginPage,
   DashboardPage
@@ -99,6 +100,8 @@ function AppContent() {
               <ScreenProjectPage />
             ) : ['screenAccounting', 'accounting', 'screenExpenseLedger', 'expenseLedger', 'projectFinancialRecord', 'screenRewardAllocation', 'rewardAllocation'].includes(activeTab) ? (
               <ScreenAccountingPage />
+            ) : ['screenOfficeSubtraction', 'officeSubtraction'].includes(activeTab) ? (
+              <ScreenOfficeSubtractionPage />
             ) : ['screenWageSummary', 'wageSummary'].includes(activeTab) ? (
               <ScreenWageSummaryPage />
             ) : ['screenAverageWage', 'averageWage'].includes(activeTab) ? (

@@ -11,6 +11,8 @@ export * from './ClientPage';
 export * from './OrganizationPage';
 export * from './OfficePage';
 export * from './OfficeRewardPage';
+export * from './OfficeSubtractionPage';
+export * from './ScreenOfficeSubtractionPage';
 export * from './ScreenFacilityPage';
 export * from './ServiceTypePage';
 export * from './QualificationPage';

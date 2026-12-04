@@ -129,6 +129,12 @@ export const SCREEN_CONFIGS: Record<string, ScreenConfig> = {
       { id: 'staffAttendanceRecord', label: PAGE_NAMES.TAB_STAFF },
     ],
   },
+  SCREEN_OFFICE_SUBTRACTION: {
+    screenName: PAGE_NAMES.SCREEN_OFFICE_SUBTRACTION,
+    tabs: [
+      { id: 'officeSubtraction', label: PAGE_NAMES.OFFICE_SUBTRACTION },
+    ],
+  },
   SCREEN_WAGE_SUMMARY: {
     screenName: PAGE_NAMES.SCREEN_WAGE_SUMMARY,
     tabs: [

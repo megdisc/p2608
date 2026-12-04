@@ -68,6 +68,12 @@ export function ProjectSidebar({ activeTab, setActiveTab }: ProjectSidebarProps)
             {PAGE_NAMES.SCREEN_DAILY_REPORT}
           </button>
           <button 
+            className={`nav-button ${['screenOfficeSubtraction', 'officeSubtraction'].includes(activeTab) ? 'active' : ''}`}
+            onClick={() => setActiveTab('officeSubtraction')}
+          >
+            {PAGE_NAMES.SCREEN_OFFICE_SUBTRACTION}
+          </button>
+          <button 
             className={`nav-button ${['screenWageSummary', 'wageSummary'].includes(activeTab) ? 'active' : ''}`}
             onClick={() => setActiveTab('wageSummary')}
           >
